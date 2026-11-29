@@ -14,7 +14,7 @@ import { smtpTransport, resendTransport } from './smtp.js'
 
 export { smtpTransport, resendTransport }
 export { buildMessage, extractAddresses, extractAddress, assertEnvelopeAddress, encodeHeader } from './message.js'
-export { renderMail } from './render.js'
+export { renderMail, mailTemplates, mailDirectory } from './render.js'
 
 let cached = null
 

@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+Core is embeddable: an app can be driven per request, with its config given
+rather than found, which is the groundwork for running beyond Vercel
+(Cloudflare Workers first). Nothing changes for an app that opts into none of
+it.
+
+### Added
+
+- **`createServer({ config })` and `setConfig(config)`.** The config is given,
+  for a bundle that cannot import `basicben.config.js` from cwd at run time.
+  The server, `getDb`, `getMailer`, `getStorage` and the migrator all read it.
+  Without it the file is read as before.
+- **`app.handle(req, res)`** serves one request and never rejects. The
+  `http.Server` is created lazily, by `listen()` or by reading `app.server`, so
+  importing an app constructs none. `app.server.emit('request', req, res)`
+  keeps working. `app.hasServer` says whether one exists.
+- **Background work that survives the response:** `inBackground(label, job)`,
+  `setWaitUntil(fn)`, `runWithWaitUntil(fn, callback)` and
+  `settleBackground(timeoutMs?)` in `./server`. The `request.error` hook runs
+  through it, and `app.stop()` waits up to 10 s for pending work.
+- **Mail template sources:** a `renderMail` entry may be a function as well as
+  a directory. `mailTemplates(record)` builds one from bundled files, and
+  `mailDirectory(dir)` is the disk form.
+- **`static.spaSource`:** the SPA fallback reads the shell, `404.html`,
+  `routes.json` and prerendered pages through a source (`fileSource`,
+  `memorySource`, or your own `read(path)`). `static.serve: false` keeps the
+  fallback without serving files.
+
+### Changed
+
+- The SPA fallback reads its pages whole and compresses them in memory instead
+  of streaming them. Its statuses and headers are the same, except that a
+  compressed page now carries a `Content-Length`.
+- `MemoryStore` starts its sweep timer on the first hit, not in the
+  constructor. It also sweeps during a hit when a sweep is overdue.
+
 ## 0.11.0 — 2026-11-29
 
 Dependencies, boundaries and dead code: core installs less, owns less of the

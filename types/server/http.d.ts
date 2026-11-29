@@ -3,7 +3,17 @@
  */
 export function createApp(options?: {}): {
     use: (...handlers: any[]) => /*elided*/ any;
-    server: import("http").Server<typeof import("http").IncomingMessage, typeof import("http").ServerResponse>;
+    handle: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>;
+    /**
+     * The `http.Server`, created the first time it is read. Reading it is
+     * what `listen()` does; `app.server.emit('request', req, res)` keeps
+     * working for an entry written against the eager server.
+     *
+     * @returns {import('node:http').Server}
+     */
+    readonly server: import("node:http").Server;
+    /** Whether the `http.Server` has been created. */
+    readonly hasServer: boolean;
     get: (path: any, ...handlers: any[]) => /*elided*/ any;
     post: (path: any, ...handlers: any[]) => /*elided*/ any;
     put: (path: any, ...handlers: any[]) => /*elided*/ any;
@@ -16,7 +26,8 @@ export function createApp(options?: {}): {
      */
     listen(port: any, callback: any): /*elided*/ any;
     /**
-     * Close the server
+     * Close the server. With none created, there is nothing to close and
+     * `callback` is called on the next tick.
      */
     close(callback: any): void;
 };

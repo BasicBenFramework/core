@@ -99,7 +99,35 @@ function getJsFiles(dir, files = []) {
 }
 
 /**
- * Load basicben.config.js (or .mjs) from the project root.
+ * The config installed by setConfig(), or NONE to read the file.
+ */
+const NONE = Symbol('no config set')
+let supplied = NONE
+
+/**
+ * Install the config every reader gets from loadConfig() from now on: the
+ * server, getDb(), getMailer(), getStorage() and the migrator.
+ *
+ * This is how an app runs where the file cannot be found at run time — a
+ * Worker or any other bundle has no cwd to import from, and a bundler cannot
+ * follow an import whose path is built at run time. Import the config
+ * statically and hand it over:
+ *
+ *   import config from './basicben.config.js'
+ *   setConfig(config)   // or createServer({ config })
+ *
+ * Call it before anything connects: getDb() and getMailer() memoise what they
+ * read the first time. `setConfig(undefined)` goes back to the file.
+ *
+ * @param {Object | Promise<Object> | undefined} config
+ */
+export function setConfig(config) {
+  supplied = config === undefined ? NONE : config
+}
+
+/**
+ * The app's config: the one setConfig() installed, else basicben.config.js
+ * (or .mjs) from the project root.
  *
  * No file means defaults: `{}`. A file that exists but fails to load is an
  * error, thrown with the file's name and the reason. It used to be logged and
@@ -108,12 +136,15 @@ function getJsFiles(dir, files = []) {
  * failing. A config is also where an app lists what it runs, so losing it
  * silently is the worse failure.
  *
- * A config whose default export is a promise is awaited.
+ * A config whose default export is a promise is awaited, and so is a promise
+ * given to setConfig().
  *
- * @returns {Promise<Object>} the config, or `{}` when there is no file
+ * @returns {Promise<Object>} the config, or `{}` when there is none
  * @throws {Error} when the file exists and cannot be imported
  */
 export async function loadConfig() {
+  if (supplied !== NONE) return (await supplied) || {}
+
   const configPaths = [
     'basicben.config.js',
     'basicben.config.mjs'

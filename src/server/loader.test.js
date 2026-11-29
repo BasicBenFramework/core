@@ -8,7 +8,7 @@ import assert from 'node:assert'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadConfig } from './loader.js'
+import { loadConfig, setConfig } from './loader.js'
 
 let dir
 let cwd
@@ -63,3 +63,81 @@ describe('loadConfig', () => {
     await assert.rejects(loadConfig(), /S3_BUCKET is required/)
   })
 })
+
+describe('setConfig', () => {
+  afterEach(() => setConfig(undefined))
+
+  test('is what loadConfig returns, instead of the file', async () => {
+    writeFileSync(join(dir, 'basicben.config.js'), 'export default { port: 1 }')
+    setConfig({ port: 2 })
+    assert.deepStrictEqual(await loadConfig(), { port: 2 })
+  })
+
+  test('takes a promise', async () => {
+    setConfig(Promise.resolve({ port: 3 }))
+    assert.deepStrictEqual(await loadConfig(), { port: 3 })
+  })
+
+  test('works with no file at all, which is the case in a bundle', async () => {
+    setConfig({ db: { driver: 'turso' } })
+    assert.deepStrictEqual(await loadConfig(), { db: { driver: 'turso' } })
+  })
+
+  test('undefined goes back to the file', async () => {
+    writeFileSync(join(dir, 'basicben.config.js'), 'export default { port: 4 }')
+    setConfig({ port: 5 })
+    setConfig(undefined)
+    assert.deepStrictEqual(await loadConfig(), { port: 4 })
+  })
+
+  test('createServer({ config }) installs it for every reader', async () => {
+    const { createServer } = await import('./index.js')
+    const app = await createServer({
+      config: { trailingSlash: 'redirect', mail: { from: 'given@example.test' } },
+      autoloadRoutes: false, autoloadMiddleware: false, static: false,
+      storage: { driver: false }, cors: false
+    })
+
+    assert.strictEqual((await loadConfig()).mail.from, 'given@example.test', 'mail, db and storage read the same config')
+    assert.strictEqual(app.hasServer, false)
+
+    // The config reached the server too: trailingSlash is on.
+    const res = await serve(app, { method: 'GET', url: '/about/' })
+    assert.strictEqual(res.statusCode, 301)
+    assert.strictEqual(res.headers.location, '/about')
+  })
+
+  test('createServer options override the given config', async () => {
+    const { createServer } = await import('./index.js')
+    const app = await createServer({
+      config: { trailingSlash: 'redirect' },
+      trailingSlash: false,
+      autoloadRoutes: false, autoloadMiddleware: false, static: false,
+      storage: { driver: false }, cors: false
+    })
+
+    const res = await serve(app, { method: 'GET', url: '/about/' })
+    assert.strictEqual(res.statusCode, 404)
+  })
+})
+
+/** Serve one request through app.handle with a minimal req/res pair. */
+async function serve(app, { method, url, headers = {} }) {
+  const { EventEmitter } = await import('node:events')
+  const req = Object.assign(new EventEmitter(), { method, url, headers: { host: 'x.test', ...headers }, socket: {} })
+  const res = {
+    statusCode: 200,
+    headers: {},
+    headersSent: false,
+    writableEnded: false,
+    body: '',
+    setHeader(k, v) { this.headers[k.toLowerCase()] = v },
+    getHeader(k) { return this.headers[k.toLowerCase()] },
+    removeHeader(k) { delete this.headers[k.toLowerCase()] },
+    write(chunk) { this.body += chunk; return true },
+    end(chunk) { if (chunk) this.body += chunk; this.headersSent = true; this.writableEnded = true },
+    on() {}, once() {}, emit() {}
+  }
+  await app.handle(req, res)
+  return res
+}

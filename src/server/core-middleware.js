@@ -81,7 +81,10 @@ export async function useCoreMiddleware(app, mergedConfig) {
     app.use(bodyParser(mergedConfig.bodyParser || {}))
   }
 
-  if (mergedConfig.static) {
+  // `serve: false` keeps the SPA fallback (createServer's onNoMatch) and drops
+  // the file serving, for a platform that serves the static files itself
+  // before the app sees the request: Workers' assets, a CDN.
+  if (mergedConfig.static && mergedConfig.static.serve !== false) {
     app.use(serveStatic(mergedConfig.static === true ? {} : mergedConfig.static))
   }
 

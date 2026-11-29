@@ -241,3 +241,73 @@ describe('one default error and 404 path', () => {
     assert.deepStrictEqual(res.body, { late: true })
   })
 })
+
+describe('createApp without a server', () => {
+  test('builds no http.Server until one is asked for', () => {
+    const app = createApp()
+    assert.strictEqual(app.hasServer, false)
+    app.server
+    assert.strictEqual(app.hasServer, true)
+  })
+
+  test('app.handle serves a request with no server at all', async () => {
+    const app = createApp()
+    app.get('/hello/:name', (req, res) => send(res, { hello: req.params.name, q: req.query.x }))
+
+    let ended
+    const res = {
+      statusCode: 200,
+      headers: {},
+      headersSent: false,
+      setHeader(k, v) { this.headers[k.toLowerCase()] = v },
+      getHeader(k) { return this.headers[k.toLowerCase()] },
+      end(body) { ended = body; this.headersSent = true }
+    }
+    await app.handle({ method: 'GET', url: '/hello/ben?x=1', headers: { host: 'x.test' } }, res)
+
+    assert.strictEqual(app.hasServer, false)
+    assert.deepStrictEqual(JSON.parse(ended), { hello: 'ben', q: '1' })
+  })
+
+  test('app.handle never rejects, even when the error handler throws', async () => {
+    const app = createApp({ onError: () => { throw new Error('handler broke') } })
+    app.get('/boom', () => { throw new Error('boom') })
+
+    const error = console.error
+    console.error = () => {}
+    try {
+      const res = {
+        statusCode: 200, headers: {}, headersSent: false,
+        setHeader(k, v) { this.headers[k.toLowerCase()] = v },
+        getHeader(k) { return this.headers[k.toLowerCase()] },
+        end() { this.headersSent = true }
+      }
+      await app.handle({ method: 'GET', url: '/boom', headers: {} }, res)
+      assert.strictEqual(res.statusCode, 500)
+    } finally {
+      console.error = error
+    }
+  })
+
+  test('app.server.emit("request") still dispatches, as a serverless entry does', async () => {
+    const app = createApp()
+    app.get('/emitted', (req, res) => send(res, { ok: true }))
+
+    const listener = createApp()
+    listener.use((req, res) => app.server.emit('request', req, res))
+    await new Promise((resolve) => listener.listen(0, resolve))
+    try {
+      const res = await raw(listener.server.address().port, 'GET', '/emitted')
+      assert.deepStrictEqual(JSON.parse(res.body), { ok: true })
+      assert.strictEqual(app.server.listening, false, 'the emitting app never listened')
+    } finally {
+      await new Promise((resolve) => listener.close(resolve))
+    }
+  })
+
+  test('close() with no server calls back and creates none', async () => {
+    const app = createApp()
+    await new Promise((resolve) => app.close(resolve))
+    assert.strictEqual(app.hasServer, false)
+  })
+})

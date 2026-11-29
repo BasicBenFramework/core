@@ -292,6 +292,43 @@ describe('MemoryStore housekeeping', () => {
 
     assert.strictEqual(store.size, 1, 'a blocked key must survive the sweep')
   })
+  test('schedules nothing until the first hit', async () => {
+    const store = new MemoryStore()
+    try {
+      assert.strictEqual(store.sweeping, false, 'constructing a store must not start a timer')
+      await createLimiter({ limit: 5, window: '1m', store }).consume('a')
+      assert.strictEqual(store.sweeping, true)
+    } finally {
+      store.close()
+    }
+  })
+
+  test('sweeps inline on a hit once the interval has passed, timer or not', async () => {
+    const clock = fakeClock()
+    const store = new MemoryStore({ sweepInterval: 60_000 })
+    try {
+      const limiter = createLimiter({ limit: 5, window: '1m', store, now: clock.now })
+      await limiter.consume('a')
+      await limiter.consume('b')
+
+      clock.advance(30_000)
+      await limiter.consume('c')
+      assert.strictEqual(store.size, 3, 'not yet due')
+
+      clock.advance(40_000)
+      await limiter.consume('c')
+      assert.strictEqual(store.size, 1, 'a and b left their window and were swept by the hit')
+    } finally {
+      store.close()
+    }
+  })
+
+  test('close() before any hit leaves nothing running, and none starts later', async () => {
+    const store = new MemoryStore()
+    store.close()
+    await createLimiter({ limit: 5, window: '1m', store }).consume('a')
+    assert.strictEqual(store.sweeping, false)
+  })
 })
 
 describe('clientAddress', () => {

@@ -3,6 +3,12 @@
  *
  * Zero-dependency HTTP server using Node's built-in http module.
  * Express/Polka-compatible middleware API.
+ *
+ * The app is a request handler first: `app.handle(req, res)` serves one
+ * request, and the `http.Server` that calls it is built only when something
+ * asks for it (`app.listen()`, or reading `app.server`). Importing an app
+ * therefore constructs no server, which is what lets a serverless function or
+ * a Worker drive the same app without a socket.
  */
 
 import { createServer as createHttpServer } from 'node:http'
@@ -10,6 +16,7 @@ import { parseQuery } from '../routing/match.js'
 import { hooks, HOOKS } from '../hooks/index.js'
 import { createRouteTable } from './route-table.js'
 import { isEnding } from './response-state.js'
+import { inBackground } from './background.js'
 
 /**
  * Create a minimal HTTP server instance
@@ -50,8 +57,9 @@ export function createApp(options = {}) {
    */
   async function handleError(err, req, res) {
     // Every error reaches the hook, whichever handler answers it. Not awaited:
-    // a slow listener must not hold the response.
-    hooks.fire(HOOKS.REQUEST_ERROR, { err, req, res }).catch(console.error)
+    // a slow listener must not hold the response. In the background, so a
+    // platform that stops work after the response still lets it finish.
+    inBackground('request.error hook', () => hooks.fire(HOOKS.REQUEST_ERROR, { err, req, res }))
 
     try {
       await onError(err, req, res)
@@ -135,18 +143,48 @@ export function createApp(options = {}) {
   }
 
   /**
-   * Create the HTTP server
+   * Serve one request: middleware, routing and error handling.
+   *
+   * Resolves when the chain has run and never rejects, so a caller can await
+   * it or not. This is the listener of `app.server`, and what a serverless
+   * entry calls directly.
+   *
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @returns {Promise<void>}
    */
-  const server = createHttpServer((req, res) => {
-    handleRequest(req, res).catch(err => handleError(err, req, res))
-  })
+  function handle(req, res) {
+    return handleRequest(req, res)
+      .catch(err => handleError(err, req, res))
+      .catch(err => console.error('Request failed:', err))
+  }
+
+  /** Built on first use; see `app.server`. */
+  let server = null
 
   /**
    * The app object
    */
   const app = {
     use,
-    server,
+    handle,
+
+    /**
+     * The `http.Server`, created the first time it is read. Reading it is
+     * what `listen()` does; `app.server.emit('request', req, res)` keeps
+     * working for an entry written against the eager server.
+     *
+     * @returns {import('node:http').Server}
+     */
+    get server() {
+      if (!server) server = createHttpServer(handle)
+      return server
+    },
+
+    /** Whether the `http.Server` has been created. */
+    get hasServer() {
+      return server !== null
+    },
 
 
     // HTTP method shortcuts
@@ -162,14 +200,19 @@ export function createApp(options = {}) {
      * Start listening
      */
     listen(port, callback) {
-      server.listen(port, callback)
+      app.server.listen(port, callback)
       return app
     },
 
     /**
-     * Close the server
+     * Close the server. With none created, there is nothing to close and
+     * `callback` is called on the next tick.
      */
     close(callback) {
+      if (!server) {
+        if (callback) process.nextTick(callback)
+        return
+      }
       server.close(callback)
     }
   }

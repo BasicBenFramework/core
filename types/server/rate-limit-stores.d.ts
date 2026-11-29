@@ -7,8 +7,17 @@
  */
 export class MemoryStore {
     /**
+     * Nothing is scheduled until the first hit. A limiter is usually built when
+     * its module loads, and Workers refuses a timer in global scope; a store
+     * nobody hits has nothing to sweep anyway.
+     *
+     * Stale keys are also swept inline, on a hit once `sweepInterval` has passed
+     * since the last sweep, so a runtime that never fires the timer (an isolate
+     * that only runs while serving a request) still stays bounded.
+     *
      * @param {Object} [options]
-     * @param {number} [options.sweepInterval] - ms between sweeps of stale keys
+     * @param {number} [options.sweepInterval] - ms between sweeps of stale keys;
+     *   0 for none
      */
     constructor(options?: {
         sweepInterval?: number;
@@ -47,8 +56,10 @@ export class MemoryStore {
     reset(key: any): Promise<void>;
     /** Drop keys with nothing left inside their window. */
     sweep(now?: number): void;
-    /** Stop the sweep timer. */
+    /** Stop the sweep timer, and do not start another. */
     close(): void;
+    /** Whether the sweep timer is running. */
+    get sweeping(): boolean;
     get size(): number;
     #private;
 }

@@ -3,9 +3,10 @@
  * Serves files from a directory with caching headers.
  */
 
-import { createReadStream, statSync, readFileSync } from 'node:fs'
-import { join, extname, resolve } from 'node:path'
-import { createGzip, createBrotliCompress, constants as zlib } from 'node:zlib'
+import { createReadStream, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
+import { join, extname, resolve, sep } from 'node:path'
+import { createGzip, createBrotliCompress, brotliCompressSync, gzipSync, constants as zlib } from 'node:zlib'
 import { conditional, weakEtag, parseRange } from './etag.js'
 import { compileRoute } from '../routing/match.js'
 
@@ -314,6 +315,55 @@ export function serveStatic(options = {}) {
 }
 
 /**
+ * Where the SPA fallback reads the build's files from.
+ *
+ * A source is an object with `read(path)`, where `path` is relative to the
+ * static root with no leading slash (`index.html`, `.basicben/shell.html`,
+ * `docs/routing.html`), resolving to the file's contents or null when it is
+ * not there. The default reads the static directory from disk; a Worker reads
+ * its assets binding, and a test a map.
+ *
+ * @typedef {{ read(path: string): Promise<string | Uint8Array | null> | string | Uint8Array | null }} FileSource
+ */
+
+/**
+ * A source over a directory on disk, relative to cwd.
+ *
+ * @param {string} dir
+ * @returns {FileSource}
+ */
+export function fileSource(dir) {
+  const root = resolve(process.cwd(), dir)
+  return {
+    async read(path) {
+      const full = join(root, path)
+      // Nothing outside the root, whatever the path says.
+      if (full !== root && !full.startsWith(root + sep)) return null
+      try {
+        if (!(await stat(full)).isFile()) return null
+        return await readFile(full)
+      } catch {
+        return null
+      }
+    }
+  }
+}
+
+/**
+ * A source over an object of paths to contents.
+ *
+ * @param {Record<string, string | Uint8Array>} files
+ * @returns {FileSource}
+ */
+export function memorySource(files) {
+  return {
+    read(path) {
+      return Object.hasOwn(files, path) ? files[path] : null
+    }
+  }
+}
+
+/**
  * SPA history fallback.
  *
  * Wraps a not-found handler so unmatched client routes serve index.html and the
@@ -335,33 +385,43 @@ export function serveStatic(options = {}) {
  *   page's content and canonical link.
  *
  * Without those files it behaves as it always has.
+ *
+ * Every file is read through `options.spaSource` (see FileSource), the static
+ * directory on disk by default. The pages are small, so they are read whole and
+ * compressed in memory rather than streamed.
+ *
+ * @param {Object} options - serveStatic's options, plus `spaSource`
+ * @param {FileSource} [options.spaSource]
+ * @param {Function} next - the not-found handler, `(req, res)`
  */
-export function spaFallback(options = {}, next) {
+export function spaFallback(options, next) {
   const config = { ...defaults, ...options }
-  const root = resolve(process.cwd(), config.dir)
-  const indexPath = join(root, config.index)
+  const source = config.spaSource || fileSource(config.dir)
   const exclude = config.spaExclude || defaults.spaExclude
+  const SHELL = `${BUILD_META_DIR}/shell.html`
+  const NOT_FOUND = '404.html'
 
-  // Read once, on the first request: the build wrote them before start.
+  // Which files the build wrote, worked out once, on the first request: the
+  // build wrote them before start. Their contents are read per request.
   let meta
   const buildMeta = () => {
-    if (meta) return meta
-    const shellPath = join(root, BUILD_META_DIR, 'shell.html')
-    const notFoundPath = join(root, '404.html')
-    let routes = null
-    try {
-      const patterns = JSON.parse(readFileSync(join(root, BUILD_META_DIR, 'routes.json'), 'utf8')).routes
-      if (Array.isArray(patterns)) routes = patterns.map((pattern) => compileRoute(pattern))
-    } catch {}
-    meta = {
-      shell: isFile(shellPath) ? shellPath : indexPath,
-      notFound: isFile(notFoundPath) ? notFoundPath : null,
-      routes
-    }
+    meta ??= (async () => {
+      let routes = null
+      try {
+        const raw = await source.read(`${BUILD_META_DIR}/routes.json`)
+        const patterns = raw == null ? null : JSON.parse(Buffer.from(raw).toString('utf8')).routes
+        if (Array.isArray(patterns)) routes = patterns.map((pattern) => compileRoute(pattern))
+      } catch {}
+      return {
+        shell: (await source.read(SHELL)) != null ? SHELL : config.index,
+        notFound: (await source.read(NOT_FOUND)) != null ? NOT_FOUND : null,
+        routes
+      }
+    })()
     return meta
   }
 
-  return (req, res) => {
+  return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return next(req, res)
     }
@@ -379,38 +439,33 @@ export function spaFallback(options = {}, next) {
       return next(req, res)
     }
 
-    const { shell, notFound, routes } = buildMeta()
+    const { shell, notFound, routes } = await buildMeta()
 
     // A prerendered page for this path. Dot segments and dotfiles are never
     // looked up: `..` is resolved by URL parsing already, and the build's
     // private directory starts with a dot.
     const clean = urlPath.replace(/\/+$/, '')
     if (clean && !ext && !clean.split('/').some((segment) => segment.startsWith('.'))) {
-      const page = join(root, `${clean}.html`)
-      if (page.startsWith(root) && isFile(page)) return sendHtmlFile(req, res, page, 200, config)
+      const page = await source.read(`${clean.slice(1)}.html`)
+      if (page != null) return sendHtml(req, res, page, 200, config)
     }
 
     if (routes && !routes.some((route) => {
       try { return route.match(urlPath) !== null } catch { return false }
     })) {
-      return sendHtmlFile(req, res, notFound ?? shell, 404, config)
+      const body = await source.read(notFound ?? shell)
+      if (body == null) return next(req, res)
+      return sendHtml(req, res, body, 404, config)
     }
 
-    if (!isFile(shell)) return next(req, res)
-    sendHtmlFile(req, res, shell, 200, config)
+    const body = await source.read(shell)
+    if (body == null) return next(req, res)
+    sendHtml(req, res, body, 200, config)
   }
 }
 
-function isFile(path) {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
-}
-
-function sendHtmlFile(req, res, path, status, config) {
-  const { size } = statSync(path)
+function sendHtml(req, res, contents, status, config) {
+  let body = Buffer.from(contents)
   res.statusCode = status
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   // The shell references hashed assets that change on every build, so it must
@@ -418,7 +473,14 @@ function sendHtmlFile(req, res, path, status, config) {
   res.setHeader('Cache-Control', 'no-cache')
   if (config.compress) res.setHeader('Vary', 'Accept-Encoding')
 
-  const encoding = chooseEncoding(req, 'text/html', size, config)
-  if (!encoding) res.setHeader('Content-Length', size)
-  sendFile(req, res, path, { encoding, label: 'SPA fallback' })
+  const encoding = chooseEncoding(req, 'text/html', body.length, config)
+  if (encoding === 'br') {
+    body = brotliCompressSync(body, { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } })
+  } else if (encoding === 'gzip') {
+    body = gzipSync(body, { level: 6 })
+  }
+  if (encoding) res.setHeader('Content-Encoding', encoding)
+  res.setHeader('Content-Length', body.length)
+
+  res.end(req.method === 'HEAD' ? undefined : body)
 }

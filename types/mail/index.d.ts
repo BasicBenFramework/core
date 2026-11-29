@@ -65,8 +65,8 @@ export function httpTransport(options?: {
  * @returns {string}
  */
 export function renderRaw(message: any): string;
-export { renderMail } from "./render.js";
 import { smtpTransport } from './smtp.js';
 import { resendTransport } from './smtp.js';
 export { smtpTransport, resendTransport };
 export { buildMessage, extractAddresses, extractAddress, assertEnvelopeAddress, encodeHeader } from "./message.js";
+export { renderMail, mailTemplates, mailDirectory } from "./render.js";

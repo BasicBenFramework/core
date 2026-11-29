@@ -7,7 +7,7 @@ import assert from 'node:assert'
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spaFallback } from './static.js'
+import { spaFallback, memorySource, fileSource } from './static.js'
 
 const INDEX_HTML = '<!doctype html><title>shell</title>'
 
@@ -264,5 +264,128 @@ describe('serveStatic untrusted (uploads) mount', () => {
     assert.strictEqual(res.headers['x-content-type-options'], 'nosniff')
     assert.strictEqual(res.headers['content-security-policy'], 'sandbox')
     assert.strictEqual(res.body, 'png-bytes')
+  })
+})
+
+describe('spaFallback with a source', () => {
+  const SHELL = '<!doctype html><title>clean shell</title>'
+  const BIG = '<!doctype html>' + '<p>prerendered</p>'.repeat(200)
+
+  const source = memorySource({
+    'index.html': '<!doctype html><title>home</title>',
+    '.basicben/shell.html': SHELL,
+    '.basicben/routes.json': JSON.stringify({ routes: ['/', '/docs/:page', '/posts/:slug'] }),
+    '404.html': '<!doctype html><title>not found</title>',
+    'docs/routing.html': BIG
+  })
+
+  test('reads the shell, pages and 404 from the source, not the disk', async () => {
+    const handler = spaFallback({ dir: 'nowhere-on-disk', spa: true, spaSource: source }, () => {})
+
+    const shell = await run(handler, { method: 'GET', path: '/posts/hello', url: '/posts/hello', headers: {} })
+    assert.strictEqual(shell.statusCode, 200)
+    assert.strictEqual(shell.body, SHELL)
+    assert.strictEqual(shell.headers['content-length'], Buffer.byteLength(SHELL))
+
+    const page = await run(handler, { method: 'GET', path: '/docs/routing', url: '/docs/routing', headers: {} })
+    assert.strictEqual(page.body, BIG)
+
+    const missing = await run(handler, { method: 'GET', path: '/nope/at/all', url: '/nope/at/all', headers: {} })
+    assert.strictEqual(missing.statusCode, 404)
+    assert.match(missing.body, /not found/)
+  })
+
+  test('compresses in memory, and HEAD sends the length without the body', async () => {
+    const { gunzipSync } = await import('node:zlib')
+    const handler = spaFallback({ dir: 'x', spa: true, spaSource: source }, () => {})
+    const req = { method: 'GET', path: '/docs/routing', url: '/docs/routing', headers: { 'accept-encoding': 'gzip' } }
+
+    let sent
+    const res = mockRes()
+    res.end = (data) => { sent = data }
+    await handler(req, res)
+    assert.strictEqual(res.headers['content-encoding'], 'gzip')
+    assert.strictEqual(res.headers['content-length'], sent.length)
+    assert.strictEqual(gunzipSync(sent).toString(), BIG)
+
+    const head = mockRes()
+    let headBody = 'unset'
+    head.end = (data) => { headBody = data }
+    await handler({ ...req, method: 'HEAD' }, head)
+    assert.strictEqual(headBody, undefined)
+    assert.strictEqual(head.headers['content-length'], sent.length)
+  })
+
+  test('falls through when the source has no shell', async () => {
+    let fellThrough = false
+    const handler = spaFallback({ spa: true, spaSource: memorySource({}) }, () => { fellThrough = true })
+    await handler({ method: 'GET', path: '/docs', url: '/docs', headers: {} }, mockRes())
+    assert.strictEqual(fellThrough, true)
+  })
+
+  test('accepts an async source with byte contents, as an assets binding gives', async () => {
+    const asyncSource = { read: async (path) => (path === 'index.html' ? new TextEncoder().encode(SHELL) : null) }
+    const handler = spaFallback({ spa: true, spaSource: asyncSource }, () => {})
+    const res = await run(handler, { method: 'GET', path: '/x', url: '/x', headers: {} })
+    assert.strictEqual(res.body, SHELL)
+  })
+})
+
+describe('fileSource', () => {
+  test('reads below its root and nothing outside it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'basicben-source-'))
+    try {
+      mkdirSync(join(root, 'client'))
+      writeFileSync(join(root, 'client', 'index.html'), INDEX_HTML)
+      writeFileSync(join(root, 'secret.txt'), 'outside')
+      const source = fileSource(join(root, 'client'))
+
+      assert.strictEqual(String(await source.read('index.html')), INDEX_HTML)
+      assert.strictEqual(await source.read('../secret.txt'), null)
+      assert.strictEqual(await source.read('missing.html'), null)
+      assert.strictEqual(await source.read(''), null, 'the directory itself is not a file')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('createServer with static.serve false', () => {
+  let root
+  let cwd
+  before(() => {
+    cwd = process.cwd()
+    root = mkdtempSync(join(tmpdir(), 'basicben-serve-'))
+    mkdirSync(join(root, 'client'))
+    process.chdir(root)
+  })
+  after(() => {
+    process.chdir(cwd)
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test('keeps the SPA fallback from a source and serves no files', async () => {
+    const { createServer } = await import('./index.js')
+    const app = await createServer({
+      autoloadRoutes: false, autoloadMiddleware: false, cors: false, storage: { driver: false },
+      static: { serve: false, dir: 'client', spa: true, spaSource: memorySource({ 'index.html': INDEX_HTML }) }
+    })
+    // On disk, where serveStatic would find it if it were mounted.
+    writeFileSync(join(root, 'client', 'robots.txt'), 'User-agent: *')
+    app.get('/api/ping', (req, res) => res.json({ pong: true }))
+
+    const call = async (url) => {
+      const res = mockRes()
+      res.removeHeader = (k) => { delete res.headers[k.toLowerCase()] }
+      res.end = function (data) { if (data) this.body += data; this.headersSent = true; this.writableEnded = true; return this }
+      await app.handle({ method: 'GET', url, headers: { host: 'x.test' }, on() {}, socket: {} }, res)
+      // The request.after hook wraps res.end and writes after it settles.
+      await new Promise((resolve) => setImmediate(resolve))
+      return res
+    }
+
+    assert.strictEqual((await call('/admin/posts')).body, INDEX_HTML)
+    assert.deepStrictEqual(JSON.parse((await call('/api/ping')).body), { pong: true })
+    assert.strictEqual((await call('/robots.txt')).statusCode, 404, 'files are left to the platform')
   })
 })

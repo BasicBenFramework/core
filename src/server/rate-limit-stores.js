@@ -17,22 +17,28 @@ import { Grammar } from '../db/Grammar.js'
 export class MemoryStore {
   #entries = new Map()
   #timer = null
+  #lastSweep = null
+  #closed = false
 
   /**
+   * Nothing is scheduled until the first hit. A limiter is usually built when
+   * its module loads, and Workers refuses a timer in global scope; a store
+   * nobody hits has nothing to sweep anyway.
+   *
+   * Stale keys are also swept inline, on a hit once `sweepInterval` has passed
+   * since the last sweep, so a runtime that never fires the timer (an isolate
+   * that only runs while serving a request) still stays bounded.
+   *
    * @param {Object} [options]
-   * @param {number} [options.sweepInterval] - ms between sweeps of stale keys
+   * @param {number} [options.sweepInterval] - ms between sweeps of stale keys;
+   *   0 for none
    */
   constructor(options = {}) {
     this.sweepInterval = options.sweepInterval ?? 60_000
-
-    if (this.sweepInterval > 0) {
-      this.#timer = setInterval(() => this.sweep(), this.sweepInterval)
-      // Do not hold the process open; a limiter should never be why a CLI hangs.
-      this.#timer.unref?.()
-    }
   }
 
   async hit(key, { windowMs, now, limit, blockMs }) {
+    this.#housekeep(now)
     const entry = this.#current(key, windowMs, now)
 
     if (entry.blockedUntil && entry.blockedUntil > now) {
@@ -79,6 +85,7 @@ export class MemoryStore {
 
   /** Drop keys with nothing left inside their window. */
   sweep(now = Date.now()) {
+    this.#lastSweep = now
     for (const [key, entry] of this.#entries) {
       const live = entry.hits.some((t) => t > now - entry.windowMs)
       const blocked = entry.blockedUntil && entry.blockedUntil > now
@@ -87,10 +94,33 @@ export class MemoryStore {
     }
   }
 
-  /** Stop the sweep timer. */
+  /** Stop the sweep timer, and do not start another. */
   close() {
     if (this.#timer) clearInterval(this.#timer)
     this.#timer = null
+    this.#closed = true
+  }
+
+  /** Whether the sweep timer is running. */
+  get sweeping() {
+    return this.#timer !== null
+  }
+
+  /** Start the timer on first use, and sweep inline when one is overdue. */
+  #housekeep(now) {
+    if (!(this.sweepInterval > 0) || this.#closed) return
+
+    if (this.#lastSweep === null) {
+      this.#lastSweep = now
+    } else if (now - this.#lastSweep >= this.sweepInterval) {
+      this.sweep(now)
+    }
+
+    if (!this.#timer) {
+      this.#timer = setInterval(() => this.sweep(), this.sweepInterval)
+      // Do not hold the process open; a limiter should never be why a CLI hangs.
+      this.#timer.unref?.()
+    }
   }
 
   get size() {

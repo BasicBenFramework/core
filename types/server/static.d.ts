@@ -38,6 +38,31 @@ export function serveStatic(options?: {
     untrusted?: boolean;
 }): Function;
 /**
+ * Where the SPA fallback reads the build's files from.
+ *
+ * A source is an object with `read(path)`, where `path` is relative to the
+ * static root with no leading slash (`index.html`, `.basicben/shell.html`,
+ * `docs/routing.html`), resolving to the file's contents or null when it is
+ * not there. The default reads the static directory from disk; a Worker reads
+ * its assets binding, and a test a map.
+ *
+ * @typedef {{ read(path: string): Promise<string | Uint8Array | null> | string | Uint8Array | null }} FileSource
+ */
+/**
+ * A source over a directory on disk, relative to cwd.
+ *
+ * @param {string} dir
+ * @returns {FileSource}
+ */
+export function fileSource(dir: string): FileSource;
+/**
+ * A source over an object of paths to contents.
+ *
+ * @param {Record<string, string | Uint8Array>} files
+ * @returns {FileSource}
+ */
+export function memorySource(files: Record<string, string | Uint8Array>): FileSource;
+/**
  * SPA history fallback.
  *
  * Wraps a not-found handler so unmatched client routes serve index.html and the
@@ -59,11 +84,33 @@ export function serveStatic(options?: {
  *   page's content and canonical link.
  *
  * Without those files it behaves as it always has.
+ *
+ * Every file is read through `options.spaSource` (see FileSource), the static
+ * directory on disk by default. The pages are small, so they are read whole and
+ * compressed in memory rather than streamed.
+ *
+ * @param {Object} options - serveStatic's options, plus `spaSource`
+ * @param {FileSource} [options.spaSource]
+ * @param {Function} next - the not-found handler, `(req, res)`
  */
-export function spaFallback(options: {}, next: any): (req: any, res: any) => any;
+export function spaFallback(options: {
+    spaSource?: FileSource;
+}, next: Function): (req: any, res: any) => Promise<any>;
 /**
  * Where the build writes what the server needs but must not serve: the clean
  * app shell and the client route list (see commands/prerender.js). A dot
  * directory, so serveStatic's dotfile rule keeps it private.
  */
 export const BUILD_META_DIR: ".basicben";
+/**
+ * Where the SPA fallback reads the build's files from.
+ *
+ * A source is an object with `read(path)`, where `path` is relative to the
+ * static root with no leading slash (`index.html`, `.basicben/shell.html`,
+ * `docs/routing.html`), resolving to the file's contents or null when it is
+ * not there. The default reads the static directory from disk; a Worker reads
+ * its assets binding, and a test a map.
+ */
+export type FileSource = {
+    read(path: string): Promise<string | Uint8Array | null> | string | Uint8Array | null;
+};

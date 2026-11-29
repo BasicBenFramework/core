@@ -8,17 +8,34 @@
 import { createApp, defaultNotFoundHandler } from './http.js'
 import { createRouter } from './router.js'
 import { spaFallback } from './static.js'
-import { loadRoutes, loadConfig } from './loader.js'
+import { loadRoutes, loadConfig, setConfig } from './loader.js'
+import { settleBackground } from './background.js'
 import { hooks, HOOKS } from '../hooks/index.js'
 import { assertAppKey } from './app-key.js'
 import { useCoreMiddleware } from './core-middleware.js'
 
 /**
- * Create a BasicBen server instance
+ * Create a BasicBen server instance.
+ *
+ * `config` is the app's config, given rather than found: it is installed with
+ * setConfig() before anything reads it, so the database, mail and storage see
+ * it too. That is the form for a bundle (a Worker, a serverless function),
+ * where `basicben.config.js` cannot be imported from cwd at run time:
+ *
+ *   import config from './basicben.config.js'
+ *   const app = await createServer({ config })
+ *
+ * Without it, the file is read as before. Every other option overrides the
+ * config for the server only.
+ *
+ * @param {Record<string, any> & { config?: Record<string, any> | Promise<Record<string, any>> }} [options]
  */
 export async function createServer(options = {}) {
+  const { config: given, ...overrides } = options
+  if (given !== undefined) setConfig(given)
+
   const config = await loadConfig()
-  const mergedConfig = { ...defaultConfig, ...config, ...options }
+  const mergedConfig = { ...defaultConfig, ...config, ...overrides }
 
   // Fail at boot, not on the first signed upload: production without a real
   // APP_KEY would otherwise run until something needs to sign.
@@ -107,9 +124,15 @@ export async function createServer(options = {}) {
   app.stop = async () => {
     await hooks.fire(HOOKS.SERVER_STOPPING, {})
 
-    if (app.server) {
+    // Background work (a mail, a webhook) finishes before the process is let
+    // go, within reason.
+    if (!(await settleBackground(STOP_GRACE_MS))) {
+      console.warn(`Stopping with background work still running after ${STOP_GRACE_MS / 1000}s`)
+    }
+
+    if (app.hasServer) {
       return new Promise((resolve) => {
-        app.server.close(() => resolve())
+        app.close(() => resolve())
       })
     }
   }
@@ -119,6 +142,9 @@ export async function createServer(options = {}) {
 
   return app
 }
+
+/** How long stop() waits for background work. */
+const STOP_GRACE_MS = 10_000
 
 /**
  * Default configuration
@@ -140,8 +166,9 @@ export { createApp } from './http.js'
 export { Router, createRouter } from './router.js'
 export { bodyParser, json } from './body-parser.js'
 export { cors } from './cors.js'
-export { serveStatic } from './static.js'
 export { securityHeaders, DEFAULT_SECURITY_HEADERS } from './security-headers.js'
 export { appKey, assertAppKey } from './app-key.js'
-export { loadRoutes, loadMiddleware, loadConfig } from './loader.js'
+export { loadRoutes, loadMiddleware, loadConfig, setConfig } from './loader.js'
+export { inBackground, setWaitUntil, runWithWaitUntil, settleBackground } from './background.js'
+export { serveStatic, spaFallback, fileSource, memorySource } from './static.js'
 export { hooks, HOOKS } from '../hooks/index.js'

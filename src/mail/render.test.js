@@ -3,7 +3,7 @@ import assert from 'node:assert'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { renderMail, interpolate } from './render.js'
+import { renderMail, interpolate, mailTemplates } from './render.js'
 
 describe('renderMail', () => {
   let root, site, pkg
@@ -62,5 +62,42 @@ describe('interpolate', () => {
 
   test('triple braces opt out of escaping', () => {
     assert.strictEqual(interpolate('{{{html}}}', { html: '<b>hi</b>' }), '<b>hi</b>')
+  })
+})
+
+describe('renderMail from a template source', () => {
+  test('mailTemplates matches by file name, whatever path a bundler keyed it by', () => {
+    const source = mailTemplates({
+      './mail/welcome.txt': 'Hi {{name}}',
+      '/abs/mail/welcome.html': '<p>Hi {{name}}</p>'
+    })
+    assert.deepStrictEqual(renderMail('welcome', { name: '<B>' }, source), { text: 'Hi <B>', html: '<p>Hi &lt;B&gt;</p>' })
+  })
+
+  test('a source and a directory cascade part by part', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bb-mail-src-'))
+    try {
+      writeFileSync(join(root, 'welcome.txt'), 'from disk')
+      writeFileSync(join(root, 'welcome.html'), '<p>from disk</p>')
+      const override = mailTemplates({ 'welcome.html': '<p>bundled</p>' })
+
+      const out = renderMail('welcome', {}, [override, root])
+      assert.strictEqual(out.html, '<p>bundled</p>')
+      assert.strictEqual(out.text, 'from disk')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('an empty template is a template', () => {
+    assert.deepStrictEqual(renderMail('blank', {}, mailTemplates({ 'blank.txt': '' })), { text: '' })
+  })
+
+  test('a missing template names the source', () => {
+    assert.throws(() => renderMail('nope', {}, [mailTemplates({}), 'mail']), /in a template source, mail\//)
+  })
+
+  test('anything else in the list is refused', () => {
+    assert.throws(() => renderMail('x', {}, [42]), TypeError)
   })
 })
