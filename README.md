@@ -49,7 +49,8 @@ admin panel to manage them.
 The CMS is a package, `@basicbenframework/cms`, and the site holds only its
 own configuration and deploy files. Updating is
 `npm install @basicbenframework/cms@latest` and `npm run migrate`, not a merge.
-`--headless` makes a site with no public theme, for a front end elsewhere.
+A site starts headless, for a front end elsewhere; **Settings → Public site**
+turns the built-in theme on or off at any time, with no redeploy.
 
 To change the CMS itself, fork
 [BasicBenFramework/basicben](https://github.com/BasicBenFramework/basicben).
@@ -69,7 +70,7 @@ my-site/
 │   ├── server/index.ts      # the CMS's server
 │   ├── main.ts              # the CMS's admin
 │   └── types/               # for your own controllers
-├── vercel.json, api/        # Vercel (theme on; vercel.headless.json without)
+├── vercel.json, api/        # Vercel, headless or with the theme
 ├── mail/                    # optional: replaces the CMS's template of that name
 └── db/migrations/           # optional: your own, after the CMS's
 ```

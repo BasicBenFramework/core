@@ -7,7 +7,6 @@
  *
  * Usage:
  *   npx @basicbenframework/create my-site
- *   npx @basicbenframework/create my-site --headless
  *
  * A site installs the CMS as a package, @basicbenframework/cms, and holds only
  * its own config and deploy files. Those come from the CMS repository's site/
@@ -76,7 +75,12 @@ async function main() {
     process.exit(1)
   }
 
-  const headless = args.includes('--headless')
+  // Headless is a setting now (Settings → Public site, CMS 0.15): every site
+  // starts headless and deploys the same way. The flag is accepted so old
+  // instructions still work, and changes nothing.
+  if (args.includes('--headless')) {
+    console.log(dim('--headless is no longer needed: every site starts headless. Turn the theme on in Settings → Public site.'))
+  }
 
   // A branch, tag or commit to take the template from. By default the tag of
   // the latest published CMS, which is the package the site will install.
@@ -106,7 +110,7 @@ async function main() {
 
   console.log()
   console.log(`${bold('Creating a new BasicBen site')} in ${cyan(projectDir)}`)
-  console.log(dim(`${PACKAGE}@${version}, template from ${LOCAL_SOURCE ?? `${REPO}@${ref}`}${headless ? ', headless' : ''}`))
+  console.log(dim(`${PACKAGE}@${version}, template from ${LOCAL_SOURCE ?? `${REPO}@${ref}`}`))
   console.log()
 
   const work = join(tmpdir(), `basicben-create-${randomBytes(6).toString('hex')}`)
@@ -116,7 +120,6 @@ async function main() {
     const source = LOCAL_SOURCE ? resolve(LOCAL_SOURCE) : await download(ref, work)
     place(source, projectDir, ref)
     configure(projectDir, projectName, version)
-    if (headless) makeHeadless(projectDir)
   } catch (error) {
     // A half-written directory is worse than none: the next attempt would
     // refuse to run because the path already exists.
@@ -249,24 +252,6 @@ function configure(projectDir, projectName, version) {
   )
 }
 
-/**
- * The API and admin only, with no public theme: the headless Vercel file,
- * and `theme` off. A front end elsewhere reads the content API.
- */
-function makeHeadless(projectDir) {
-  const headless = join(projectDir, 'vercel.headless.json')
-  if (existsSync(headless)) renameSync(headless, join(projectDir, 'vercel.json'))
-
-  const configPath = join(projectDir, 'basicben.config.js')
-  const config = readFileSync(configPath, 'utf-8')
-  const next = config.replace(/^(\s*features: \[)([^\]]*)\]/m, (_, start, list) => {
-    const names = list.split(',').map((name) => name.trim()).filter((name) => name && name !== "'theme'")
-    return `${start}${names.join(', ')}]`
-  })
-  if (next === config) throw new Error('Could not turn the theme off: no features list in basicben.config.js.')
-  writeFileSync(configPath, next)
-}
-
 function showHelp() {
   console.log(`
 ${bold('create-basicben')} — start a project from the BasicBen CMS
@@ -275,14 +260,14 @@ ${bold('Usage')}
   ${cyan('npx @basicbenframework/create')} ${dim('<site-name>')}
 
 ${bold('Options')}
-  ${dim('--headless')}    API and admin only: no public theme, headless vercel.json
   ${dim('--ref <ref>')}   branch, tag or commit to take the template from
                 (default: the latest published CMS's tag)
   ${dim('--help')}        show this
 
 ${bold('What you get')}
   A site running ${PACKAGE}: posts, pages, media, an admin UI and a
-  headless content API. The site holds its config and deploy files; the CMS
+  headless content API. It starts headless; Settings → Public site turns the
+  built-in theme on. The site holds its config and deploy files; the CMS
   is a dependency, so updating it is ${cyan(`npm install ${PACKAGE}@latest`)}.
 
   ${yellow('To change the CMS itself')}, fork it instead:
