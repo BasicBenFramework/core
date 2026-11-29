@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 — 2026-11-29
 
 Core is embeddable: an app can be driven per request, with its config given
 rather than found, which is the groundwork for running beyond Vercel
@@ -36,6 +36,8 @@ it.
   compressed page now carries a `Content-Length`.
 - `MemoryStore` starts its sweep timer on the first hit, not in the
   constructor. It also sweeps during a hit when a sweep is overdue.
+- `create --headless` is accepted and does nothing: since CMS 0.15 headless is
+  a setting (Settings → Public site), and every site starts headless.
 
 ## 0.11.0 — 2026-11-29
 
