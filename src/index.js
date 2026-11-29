@@ -1,5 +1,9 @@
 /**
- * BasicBen framework public API
+ * BasicBen framework public API: the root barrel.
+ *
+ * Prefer the subpath exports ('@basicbenframework/core/db', '/auth',
+ * '/hooks', …). Importing this file loads db, mail, rate limiting, all of
+ * auth and WebAuthn, whether or not the app uses them.
  */
 
 import pkg from '../package.json' with { type: 'json' }
@@ -12,18 +16,6 @@ export { db, query, getDb, QueryBuilder, Grammar, escapeLike } from './db/index.
 
 // Hooks
 export { hooks, HookManager, HOOKS } from './hooks/index.js'
-
-// Version comparison
-export {
-  parseVersion,
-  compareVersions,
-  isNewer,
-  isOlder,
-  isEqual,
-  satisfies,
-  getChannel,
-  incrementVersion
-} from './version.js'
 
 // Rate limiting
 export {
@@ -52,6 +44,9 @@ export {
   issueToken,
   redeemToken,
   revokeTokens,
+  listTokens,
+  peekToken,
+  revokeToken,
   hasRecentToken,
   pruneExpiredTokens,
   TOKEN_KINDS
@@ -95,6 +90,9 @@ export {
   ROLES,
   DEFAULT_ROLE,
   CAPABILITIES,
+  definePermissions,
+  getPermissions,
+  resetPermissions,
   can,
   capabilitiesFor,
   isValidRole,
@@ -105,14 +103,5 @@ export {
   UNVERIFIED_CAPABILITIES
 } from './auth/permissions.js'
 
-// Environment
-export {
-  getEnvironment,
-  isCloud,
-  isSelfHosted,
-  getVersion
-} from './server/environment.js'
-
-// These will be implemented in later phases
-// export { validate, rules } from './validation/index.js'
-// export { signJwt, verifyJwt } from './auth/jwt.js'
+// Validation and JWTs are not re-exported here: import them from
+// '@basicbenframework/core/validation' and '@basicbenframework/core/auth'.

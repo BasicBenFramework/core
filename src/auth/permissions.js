@@ -18,9 +18,17 @@ export const ROLES = {
   SUBSCRIBER: 'subscriber'
 }
 
+/**
+ * The role a new account gets under the default vocabulary.
+ *
+ * Like `ROLES` and `CAPABILITIES`, this describes the defaults only. After
+ * `definePermissions()` read the active values from `getPermissions()`.
+ */
 export const DEFAULT_ROLE = ROLES.SUBSCRIBER
 
-/** Every capability the framework knows about, for validation and docs. */
+/**
+ * Every capability the default vocabulary knows about, for validation and docs.
+ */
 export const CAPABILITIES = [
   'post.create', 'post.edit', 'post.edit.own', 'post.publish',
   'post.delete', 'post.delete.own',
@@ -29,11 +37,11 @@ export const CAPABILITIES = [
   'category.manage', 'tag.manage',
   'comment.create', 'comment.moderate',
   'media.upload', 'media.delete', 'media.delete.own',
-  'settings.manage', 'plugin.manage', 'update.manage',
+  'settings.manage', 'plugin.manage',
   'user.manage'
 ]
 
-const ROLE_CAPABILITIES = {
+const DEFAULT_ROLE_CAPABILITIES = {
   [ROLES.ADMIN]: ['*'],
 
   [ROLES.EDITOR]: [
@@ -62,27 +70,8 @@ const ROLE_CAPABILITIES = {
 }
 
 /**
- * Is this a role we recognise?
- *
- * @param {string} role
- * @returns {boolean}
- */
-export function isValidRole(role) {
-  return Object.values(ROLES).includes(role)
-}
-
-/**
- * All capabilities held by a role.
- *
- * @param {string} role
- * @returns {string[]}
- */
-export function capabilitiesFor(role) {
-  return ROLE_CAPABILITIES[role] || []
-}
-
-/**
- * What an account may still do before it has confirmed its address.
+ * What an account may still do before it has confirmed its address, under the
+ * default vocabulary.
  *
  * Enough to see who they are and ask for another verification mail, and nothing
  * else. Deliberately not "no access at all" — letting the request through means
@@ -93,6 +82,155 @@ export const UNVERIFIED_CAPABILITIES = [
   'profile.edit',
   'verification.resend'
 ]
+
+/**
+ * @typedef {Object} PermissionsDefinition
+ * @property {Record<string, string[]>} roles - role name to the capabilities it holds; `'*'` holds all
+ * @property {string} defaultRole - the role a new account gets; must be one of `roles`
+ * @property {string[]} [capabilities] - every known capability; when given, a role holding one not listed is an error
+ * @property {string[]} [unverified] - what an unverified account may do (default: `UNVERIFIED_CAPABILITIES`)
+ * @property {string[]} [adminRoles] - roles that may reach the admin area (default: any role with a capability, except `defaultRole`)
+ */
+
+/**
+ * @typedef {Object} ActivePermissions
+ * @property {string[]} roles
+ * @property {string} defaultRole
+ * @property {string[]} capabilities
+ * @property {Record<string, string[]>} roleCapabilities
+ * @property {string[]} unverified
+ * @property {string[]|null} adminRoles
+ */
+
+const DEFAULTS = Object.freeze({
+  roleCapabilities: DEFAULT_ROLE_CAPABILITIES,
+  defaultRole: DEFAULT_ROLE,
+  capabilities: CAPABILITIES,
+  unverified: UNVERIFIED_CAPABILITIES,
+  adminRoles: null
+})
+
+/** The vocabulary every check reads. Replaced, never mutated. */
+let active = DEFAULTS
+
+const isStringList = (value) =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0)
+
+/**
+ * Replace the role and capability vocabulary.
+ *
+ * Core ships a WordPress-style set (admin, editor, author, contributor,
+ * subscriber) as the default. An app with its own domain supplies its own;
+ * every check in this module — `can`, `capabilitiesFor`, `isValidRole`, the
+ * middleware — then reads it. Call it once at startup, before serving.
+ *
+ * The exported constants (`ROLES`, `DEFAULT_ROLE`, `CAPABILITIES`,
+ * `UNVERIFIED_CAPABILITIES`) keep describing the defaults; read the active
+ * vocabulary from `getPermissions()`.
+ *
+ * @param {PermissionsDefinition} definition
+ * @returns {ActivePermissions} the active vocabulary
+ */
+export function definePermissions(definition) {
+  const { roles, defaultRole, capabilities, unverified, adminRoles } = definition || {}
+
+  if (!roles || typeof roles !== 'object' || Array.isArray(roles) || Object.keys(roles).length === 0) {
+    throw new Error('definePermissions: `roles` must map at least one role name to its capabilities')
+  }
+
+  const roleCapabilities = {}
+  for (const [role, held] of Object.entries(roles)) {
+    if (!isStringList(held)) {
+      throw new Error(`definePermissions: role "${role}" must list its capabilities as strings`)
+    }
+    roleCapabilities[role] = Object.freeze([...new Set(held)])
+  }
+
+  if (typeof defaultRole !== 'string' || !(defaultRole in roleCapabilities)) {
+    throw new Error('definePermissions: `defaultRole` must be one of the defined roles')
+  }
+
+  let known
+  if (capabilities !== undefined) {
+    if (!isStringList(capabilities)) {
+      throw new Error('definePermissions: `capabilities` must be a list of strings')
+    }
+    known = [...new Set(capabilities)]
+    for (const [role, held] of Object.entries(roleCapabilities)) {
+      const unknown = held.filter((cap) => cap !== '*' && !known.includes(cap))
+      if (unknown.length > 0) {
+        throw new Error(`definePermissions: role "${role}" holds unknown capabilit${unknown.length > 1 ? 'ies' : 'y'}: ${unknown.join(', ')}`)
+      }
+    }
+  } else {
+    known = [...new Set(Object.values(roleCapabilities).flat().filter((cap) => cap !== '*'))]
+  }
+
+  if (unverified !== undefined && !isStringList(unverified)) {
+    throw new Error('definePermissions: `unverified` must be a list of capabilities')
+  }
+
+  if (adminRoles !== undefined) {
+    if (!Array.isArray(adminRoles) || !adminRoles.every((role) => role in roleCapabilities)) {
+      throw new Error('definePermissions: `adminRoles` must list defined roles')
+    }
+  }
+
+  active = Object.freeze({
+    roleCapabilities: Object.freeze(roleCapabilities),
+    defaultRole,
+    capabilities: Object.freeze(known),
+    unverified: Object.freeze([...(unverified ?? UNVERIFIED_CAPABILITIES)]),
+    adminRoles: adminRoles ? Object.freeze([...adminRoles]) : null
+  })
+
+  return getPermissions()
+}
+
+/**
+ * Restore the default vocabulary. For tests.
+ */
+export function resetPermissions() {
+  active = DEFAULTS
+}
+
+/**
+ * The vocabulary in effect: the defaults, or what `definePermissions()` set.
+ *
+ * @returns {ActivePermissions}
+ */
+export function getPermissions() {
+  return {
+    roles: Object.keys(active.roleCapabilities),
+    defaultRole: active.defaultRole,
+    capabilities: [...active.capabilities],
+    roleCapabilities: Object.fromEntries(
+      Object.entries(active.roleCapabilities).map(([role, held]) => [role, [...held]])
+    ),
+    unverified: [...active.unverified],
+    adminRoles: active.adminRoles ? [...active.adminRoles] : null
+  }
+}
+
+/**
+ * Is this a role we recognise?
+ *
+ * @param {string} role
+ * @returns {boolean}
+ */
+export function isValidRole(role) {
+  return typeof role === 'string' && Object.hasOwn(active.roleCapabilities, role)
+}
+
+/**
+ * All capabilities held by a role.
+ *
+ * @param {string} role
+ * @returns {string[]}
+ */
+export function capabilitiesFor(role) {
+  return isValidRole(role) ? [...active.roleCapabilities[role]] : []
+}
 
 /**
  * Has this user confirmed their email address?
@@ -135,7 +273,7 @@ export function can(user, capability, resource = null) {
 
   // An unverified address holds almost nothing, regardless of role — otherwise
   // anyone could sign up as the first user and be an unverified admin.
-  if (!isVerified(user) && !UNVERIFIED_CAPABILITIES.includes(capability)) {
+  if (!isVerified(user) && !active.unverified.includes(capability)) {
     return false
   }
 
@@ -213,7 +351,9 @@ export function requireRole(...roles) {
  * Middleware for the admin area.
  *
  * Anyone who can manage some part of the site may reach it; individual routes
- * still gate their own actions.
+ * still gate their own actions. That is the roles listed in `adminRoles` when
+ * `definePermissions()` gave them, and otherwise any role holding a capability
+ * other than the default role (by default: everyone but subscribers).
  *
  * @returns {Function} middleware
  */
@@ -222,9 +362,15 @@ export function requireAdminArea() {
     if (!req.user) {
       return res.json({ error: 'Unauthorized' }, 401)
     }
-    if (capabilitiesFor(req.user.role).length === 0 || req.user.role === ROLES.SUBSCRIBER) {
+    if (!reachesAdminArea(req.user.role)) {
       return res.json({ error: 'Forbidden' }, 403)
     }
     next()
   }
+}
+
+function reachesAdminArea(role) {
+  if (!isValidRole(role)) return false
+  if (active.adminRoles) return active.adminRoles.includes(role)
+  return active.roleCapabilities[role].length > 0 && role !== active.defaultRole
 }

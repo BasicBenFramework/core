@@ -19,16 +19,6 @@
  */
 export function isSafeUrl(url: string, schemes?: string[]): boolean;
 /**
- * Escape text for HTML.
- *
- * Quotes are escaped too, which matters for attribute values, and a bare `'`
- * is escaped because unquoted attributes exist in the wild.
- *
- * @param {string} text
- * @returns {string}
- */
-export function escapeHtml(text: string): string;
-/**
  * Decode HTML entities.
  *
  * Needed *before* a URL is scheme-checked, because `&#x6A;avascript:alert(1)`
@@ -133,3 +123,4 @@ export namespace DEFAULT_ALLOWED {
 export const DEFAULT_ID_PREFIX: "user-content-";
 /** Schemes permitted in a URL attribute. */
 export const DEFAULT_ALLOWED_SCHEMES: string[];
+export { escapeHtml } from "./escape.js";

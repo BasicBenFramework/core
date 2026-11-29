@@ -6,6 +6,13 @@
 import { createSeeder } from '../db/seeder.js'
 import { green, yellow, cyan, dim, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Run database seeders',
+  usage: 'basicben seed [name]',
+  example: 'basicben seed users'
+}
+
 export async function run(args, flags) {
   const seedName = args[0]
 

@@ -41,6 +41,20 @@ if ! diff -rq types "$WORK_DIR/types-fresh" > "$WORK_DIR/types.diff" 2>&1; then
 fi
 pass "committed declarations match the JSDoc"
 
+# tsconfig.types.json emits only what the export entries reach, so an export
+# whose entry is missing from its include list would ship without types.
+if ! node -e '
+  const pkg = require("./package.json")
+  const fs = require("node:fs")
+  const missing = [pkg.types, ...Object.values(pkg.exports).map((e) => e.types)]
+    .filter((path) => path && !fs.existsSync(path))
+  if (missing.length) { console.error(missing.join("\n")); process.exit(1) }
+' > "$WORK_DIR/exports.log" 2>&1; then
+  cat "$WORK_DIR/exports.log"
+  fail "package.json points at declarations that are not generated — add the entry to tsconfig.types.json"
+fi
+pass "every package.json types path exists"
+
 if ! ./node_modules/.bin/tsc --noEmit --skipLibCheck false \
        --strict false --moduleResolution bundler --module esnext \
        --target es2022 --lib es2022,dom,dom.iterable \

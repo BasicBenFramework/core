@@ -1,27 +1,30 @@
 /**
- * Simple ANSI color helpers. No Chalk needed.
+ * Color helpers for CLI output, built on `util.styleText`.
+ *
+ * `styleText` checks the stream it is told about (stdout here) and leaves the
+ * text plain when that stream is not a TTY, or when NO_COLOR, NODE_DISABLE_COLORS
+ * or FORCE_COLOR say so — the same rules Node's own output follows.
  */
 
-const isColorSupported = process.stdout.isTTY && !process.env.NO_COLOR
+import { styleText } from 'node:util'
 
-const code = (open, close) => {
-  if (!isColorSupported) return (str) => str
-  return (str) => `\x1b[${open}m${str}\x1b[${close}m`
-}
+/** @param {Parameters<typeof styleText>[0]} format */
+const style = (format) => (/** @type {unknown} */ str) =>
+  styleText(format, String(str), { stream: process.stdout })
 
-export const bold = code(1, 22)
-export const dim = code(2, 22)
-export const italic = code(3, 23)
-export const underline = code(4, 24)
+export const bold = style('bold')
+export const dim = style('dim')
+export const italic = style('italic')
+export const underline = style('underline')
 
-export const red = code(31, 39)
-export const green = code(32, 39)
-export const yellow = code(33, 39)
-export const blue = code(34, 39)
-export const magenta = code(35, 39)
-export const cyan = code(36, 39)
-export const white = code(37, 39)
-export const gray = code(90, 39)
+export const red = style('red')
+export const green = style('green')
+export const yellow = style('yellow')
+export const blue = style('blue')
+export const magenta = style('magenta')
+export const cyan = style('cyan')
+export const white = style('white')
+export const gray = style('gray')
 
 // Semantic aliases
 export const success = green

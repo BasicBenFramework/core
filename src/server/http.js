@@ -6,22 +6,19 @@
  */
 
 import { createServer as createHttpServer } from 'node:http'
-import { compileRoute, parseQuery } from '../routing/match.js'
+import { parseQuery } from '../routing/match.js'
+import { hooks, HOOKS } from '../hooks/index.js'
+import { createRouteTable } from './route-table.js'
+import { isEnding } from './response-state.js'
 
 /**
  * Create a minimal HTTP server instance
  */
 export function createApp(options = {}) {
   const middleware = []
-  const routes = new Map()  // method -> [{path, matcher, handlers}]
+  const routes = createRouteTable()
   const onError = options.onError || defaultErrorHandler
   const onNoMatch = options.onNoMatch || defaultNotFoundHandler
-
-  // Initialize route maps for each method
-  const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
-  for (const method of methods) {
-    routes.set(method, [])
-  }
 
   /**
    * Add global middleware
@@ -39,32 +36,8 @@ export function createApp(options = {}) {
    * Register a route
    */
   function addRoute(method, path, ...handlers) {
-    routes.get(method.toUpperCase()).push({
-      path,
-      matcher: compileRoute(path),
-      handlers
-    })
+    routes.add(method, path, { path, handlers })
     return app
-  }
-
-  /**
-   * Match a request to a route: the first registered for the method, in
-   * order. A HEAD request with no HEAD route of its own runs the GET route;
-   * Node sends no body for HEAD, so only the headers go out.
-   */
-  function matchRoute(method, pathname) {
-    const upper = method.toUpperCase()
-    const found = findRoute(upper, pathname)
-    if (found || upper !== 'HEAD') return found
-    return findRoute('GET', pathname)
-  }
-
-  function findRoute(method, pathname) {
-    for (const route of routes.get(method) || []) {
-      const params = route.matcher.match(pathname)
-      if (params) return { route, params }
-    }
-    return null
   }
 
   /**
@@ -76,6 +49,10 @@ export function createApp(options = {}) {
    * request should never cost every other in-flight request its connection.
    */
   async function handleError(err, req, res) {
+    // Every error reaches the hook, whichever handler answers it. Not awaited:
+    // a slow listener must not hold the response.
+    hooks.fire(HOOKS.REQUEST_ERROR, { err, req, res }).catch(console.error)
+
     try {
       await onError(err, req, res)
     } catch (handlerError) {
@@ -139,7 +116,7 @@ export function createApp(options = {}) {
     // as a server error.
     let matched
     try {
-      matched = matchRoute(req.method, req.path)
+      matched = routes.match(req.method, req.path)
     } catch (err) {
       if (err?.statusCode !== 400) throw err
       return runMiddleware([...middleware, () => sendBadRequest(res)], req, res)
@@ -149,7 +126,7 @@ export function createApp(options = {}) {
       req.params = matched.params
 
       // Combine global middleware + route handlers
-      const handlers = [...middleware, ...matched.route.handlers]
+      const handlers = [...middleware, ...matched.value.handlers]
       await runMiddleware(handlers, req, res)
     } else {
       // Run global middleware first, then 404
@@ -239,22 +216,36 @@ function keepContentLength(res) {
 }
 
 /**
- * Default error handler
+ * The default error handler, shared by createApp and createServer.
+ *
+ * Answers with the error's status (500 by default) and, outside production,
+ * its message. An error after the response has started — a handler that threw
+ * after res.json(), a stream that failed mid-body — cannot become an error
+ * response: the response is cut off instead, so the client sees a failure
+ * rather than a silently truncated body, and nothing calls setHeader on a sent
+ * response (which throws ERR_HTTP_HEADERS_SENT).
+ *
+ * The request.error hook is fired by the app for every error, before this
+ * runs, so a custom onError does not lose it.
+ *
+ * @param {any} err
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
  */
-function defaultErrorHandler(err, req, res) {
+export function defaultErrorHandler(err, req, res) {
   console.error('Server error:', err)
 
-  if (res.headersSent) {
-    // A partial response cannot be turned into an error response; cut it off
-    // so the client sees a failure rather than a silently truncated body.
+  if (isEnding(res)) return
+
+  if (res.headersSent || res.writableEnded) {
     if (!res.writableEnded) res.destroy()
     return
   }
 
-  const statusCode = err.statusCode || err.status || 500
+  const statusCode = err?.statusCode || err?.status || 500
   const message = process.env.NODE_ENV === 'production'
     ? 'Internal Server Error'
-    : err.message
+    : err?.message
 
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'application/json')
@@ -262,9 +253,12 @@ function defaultErrorHandler(err, req, res) {
 }
 
 /**
- * Default 404 handler
+ * The default 404 handler, shared by createApp and createServer.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
  */
-function defaultNotFoundHandler(req, res) {
+export function defaultNotFoundHandler(req, res) {
   if (res.headersSent) return
 
   res.statusCode = 404

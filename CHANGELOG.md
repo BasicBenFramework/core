@@ -1,5 +1,122 @@
 # Changelog
 
+## Unreleased
+
+Dependencies, boundaries and dead code: core installs less, owns less of the
+CMS's vocabulary, and has one way to route, escape and parse arguments.
+
+### Breaking
+
+- **`pg` is no longer installed automatically.** It moved from
+  `optionalDependencies`, which npm installs by default, to an optional peer
+  dependency. A Postgres app runs `npm install pg`; SQLite and Turso apps stop
+  downloading its 13 packages. Without it, connecting fails with that install
+  command in the error.
+- **The `@vitejs/plugin-react` peer dependency is gone.** Nothing in core
+  imports it. An app that uses it in its own `vite.config` keeps it in its own
+  `package.json`.
+- **Removed from the root barrel and `./server`:** the version helpers
+  (`parseVersion`, `compareVersions`, `isNewer`, `isOlder`, `isEqual`,
+  `satisfies`, `getChannel`, `incrementVersion`, from the removed update
+  system) and the environment helpers (`getEnvironment`, `isCloud`,
+  `isSelfHosted`, `getVersion`). Nothing used them.
+- **Removed the `update.manage` capability** from `CAPABILITIES`, left over from
+  the removed update system. Admins still pass any check for it through `*`.
+- **CLI flags a command doesn't declare need `=` to carry a value**:
+  `basicben test --test-name-pattern=login`, not `--test-name-pattern login`.
+  Declared flags (`--port 3000`, `-p 3000`) work as before, and a flag before
+  the command no longer swallows it (`--verbose dev` runs `dev`).
+- **Removed nine orphaned stubs** (every non-`.ts` stub, `plugin.stub`,
+  `vite.config.stub`). The `make:*` commands only ever used the `.ts` ones.
+- `types/` now carries declarations only for what the package exports reach,
+  so internal ones such as `types/cli/*`, `types/commands/*` and
+  `types/db/migrator.d.ts` are gone. None were importable.
+
+### Added
+
+- **`definePermissions({ roles, defaultRole, capabilities?, unverified?,
+  adminRoles? })`** in `./auth/permissions`, with `getPermissions()` and
+  `resetPermissions()`: an app supplies its own roles and capabilities. The
+  WordPress-style vocabulary stays the default, and `ROLES`, `DEFAULT_ROLE` and
+  `CAPABILITIES` keep describing it.
+- **`defineScopes(scopes, { implies? })`** in `./auth/api-tokens`, with
+  `getScopes()` and `resetScopes()`: an app supplies its own token scopes. The
+  `content:*` and `media:*` scopes stay the default.
+- **`validate()` results carry `values`**: the declared fields that passed, so
+  undeclared keys in a body never reach an insert.
+- **`renderMail(name, data, dirs)`** accepts a list of template directories;
+  each part comes from the first that has it. A single directory still works.
+- **`@basicbenframework/core/auth/seal`**: `seal(plaintext, key?, { context? })`
+  and `open(sealed, key?, { context? })`, AES-256-GCM in an `enc:v1:` format,
+  plus `isSealed`. `open` returns `null` for anything unreadable.
+- **`listTokens(kind | kinds, { userId? })`, `peekToken(token, kind)` and
+  `revokeToken(id, { kind?, userId? })`** in `./auth/tokens`.
+- **`signTimestamped(body, secret, timestamp)` and
+  `verifyTimestamped(body, hexSignature, secret, { timestamp, tolerance?,
+  now? })`** in `./webhooks`: the HMAC over `${timestamp}.${body}`, for
+  receiving another service's webhooks with core.
+- `basicben content:rerender` reads the tables to rerender from
+  `content: { tables }` in basicben.config.js when none are named, defaulting
+  to `posts` and `pages`.
+- CI tests Node 24 as well as 25, since `engines` says `>=24`.
+
+### Changed
+
+- **Router is a builder for the app's route table.** There is one matcher.
+  `router.applyTo(app)` keeps the router attached, so routes and groups added
+  afterwards (including on `app.router`) go live instead of being ignored.
+- **`request.error` fires for every request error**, from a bare `createApp`
+  and with a custom `onError` too, and core has one default error and 404
+  handler instead of two.
+- **One `escapeHtml`** for mail templates, head tags, the sanitizer and the
+  Markdown renderer (`src/content/escape.js`, safe in the browser). Head tags
+  now escape `'`, and `escapeHtml(null)` returns `''`, not `"null"`.
+- CLI colours use `util.styleText`: off when stdout isn't a terminal or
+  `NO_COLOR` is set, and on with `FORCE_COLOR`, which was ignored before.
+- CLI arguments are parsed with `util.parseArgs`. Each command declares its
+  options in its own module (`export const meta`), and `basicben help
+  <command>` reads them.
+- `capabilitiesFor()` returns a copy, and `isValidRole('constructor')` is false.
+- `create` mentions `npm install pg` for Postgres sites.
+
+### Deprecated
+
+- The CMS-domain `HOOKS` constants: `POST_*`, `PAGE_*`, `COMMENT_*`, `AUTH_*`,
+  `ADMIN_*`, `EMAIL_VERIFICATION_SENT`, `EMAIL_VERIFIED`, `CONTENT_SAVE` and
+  `CONTENT_DELETE`. Core never fires them; apps should own their hook names.
+  They still exist.
+- Importing the root `@basicbenframework/core`. Prefer the subpaths, which load
+  only what they need.
+
+### Fixed
+
+- An async Router handler is awaited by the middleware chain, so a middleware's
+  `await next()` resumes after the route finishes, not before.
+- A command whose own import is missing fails with the real
+  `ERR_MODULE_NOT_FOUND` instead of "coming soon".
+- A `pg` that is installed but fails to load reports its own error instead of
+  "npm install pg".
+- The `query()` example in `db/index.js` was missing an `await`.
+
+### Removed
+
+- The unreachable `query(db, table, driver)` in `src/db/QueryBuilder.js`. No
+  subpath exposed it; `query(table)` from `./db` is unchanged.
+- The `test:app` script and `.npmignore`. `files` already decides what ships,
+  and the tarball is unchanged without it.
+
+### Internal
+
+- The db adapters share one `normalizeParams`. The Hrana codec is in
+  `db/adapters/hrana.js`, the migration lock in `db/migration-lock.js`, and the
+  Markdown parser in `content/markdown-blocks.js` and
+  `content/markdown-inlines.js`. `content/markdown.js` keeps the same exports.
+- `createServer`'s middleware stack is in `server/core-middleware.js`, and
+  route matching in `server/route-table.js`.
+- `jwt.js` uses Buffer's `base64url`, with identical output.
+- `npm run build:types` clears `types/` first, and `check:types` fails if a
+  `types` path in `package.json` is not generated.
+
 ## 0.10.1 — 2026-11-27
 
 ### Added

@@ -11,16 +11,6 @@
  * @returns {string}
  */
 export function escapeLike(value: string): string;
-/**
- * Create a new QueryBuilder instance.
- * Factory function for cleaner syntax.
- *
- * @param {Object} db - Database adapter
- * @param {string} table - Table name
- * @param {string} driver - Database driver
- * @returns {QueryBuilder}
- */
-export function query(db: any, table: string, driver?: string): QueryBuilder;
 export class QueryBuilder {
     /**
      * Create a new QueryBuilder instance.

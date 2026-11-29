@@ -126,31 +126,18 @@ function sign(data, secret) {
 }
 
 /**
- * Base64URL encode (URL-safe base64)
+ * Base64URL encode, unpadded (RFC 7515 §2)
  */
 function base64UrlEncode(data) {
-  const base64 = Buffer.isBuffer(data)
-    ? data.toString('base64')
-    : Buffer.from(data).toString('base64')
-
-  return base64
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
+  return (Buffer.isBuffer(data) ? data : Buffer.from(data)).toString('base64url')
 }
 
 /**
- * Base64URL decode
+ * Base64URL decode. Like the decoder it replaces, it tolerates padding and the
+ * standard alphabet; the signature check, not this, is what rejects tampering.
  */
 function base64UrlDecode(str) {
-  // Add padding if needed
-  const pad = str.length % 4
-  const padded = pad ? str + '='.repeat(4 - pad) : str
-
-  // Convert URL-safe chars back
-  const base64 = padded.replace(/-/g, '+').replace(/_/g, '/')
-
-  return Buffer.from(base64, 'base64').toString('utf8')
+  return Buffer.from(str, 'base64url').toString('utf8')
 }
 
 /**

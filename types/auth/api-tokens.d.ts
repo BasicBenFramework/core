@@ -1,4 +1,34 @@
 /**
+ * Replace the scope vocabulary tokens are issued against.
+ *
+ * Tokens already issued keep the scopes stored with them; `createApiToken`
+ * refuses scopes not in the list, and `hasScope` consults `implies`.
+ *
+ * @param {string[]} scopes - every scope a token may hold
+ * @param {Object} [options]
+ * @param {Record<string, string[]>} [options.implies] - a held scope also grants these (e.g. write grants read)
+ * @returns {{ scopes: string[], implies: Record<string, string[]> }} the vocabulary now in effect
+ */
+export function defineScopes(scopes: string[], options?: {
+    implies?: Record<string, string[]>;
+}): {
+    scopes: string[];
+    implies: Record<string, string[]>;
+};
+/**
+ * Restore the default scopes. For tests.
+ */
+export function resetScopes(): void;
+/**
+ * The scope vocabulary in effect.
+ *
+ * @returns {{ scopes: string[], implies: Record<string, string[]> }}
+ */
+export function getScopes(): {
+    scopes: string[];
+    implies: Record<string, string[]>;
+};
+/**
  * Whether a string looks like an API token rather than a JWT.
  *
  * Used to pick a verifier, not to validate — a string passing this can still be

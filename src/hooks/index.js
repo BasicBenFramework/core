@@ -237,7 +237,17 @@ function reportHookError(hook, name, err) {
 
 export const hooks = new HookManager()
 
-// Core hook names as constants for type safety and documentation
+/**
+ * Hook names as constants.
+ *
+ * The server, request, content-render, media and mail names are fired by core
+ * itself. The rest (content save/delete, post, page, comment, auth, admin and
+ * email-verification) are a CMS's vocabulary that core has never fired: they
+ * are kept so existing imports work, and are deprecated. An app should declare
+ * its own hook names, next to the code that fires them; core supplies only the
+ * mechanism (`hooks`, `HookManager`). Hook names are plain strings, so moving
+ * to an app-owned constant changes nothing at runtime.
+ */
 export const HOOKS = {
   // Server lifecycle
   SERVER_STARTING: 'server.starting',
@@ -251,42 +261,64 @@ export const HOOKS = {
 
   // Content hooks
   CONTENT_RENDER: 'content.render',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   CONTENT_SAVE: 'content.save',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   CONTENT_DELETE: 'content.delete',
 
   // Post hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_CREATING: 'post.creating',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_CREATED: 'post.created',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_UPDATING: 'post.updating',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_UPDATED: 'post.updated',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_DELETING: 'post.deleting',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   POST_DELETED: 'post.deleted',
 
   // Page hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_CREATING: 'page.creating',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_CREATED: 'page.created',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_UPDATING: 'page.updating',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_UPDATED: 'page.updated',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_DELETING: 'page.deleting',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   PAGE_DELETED: 'page.deleted',
 
   // Comment hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   COMMENT_CREATING: 'comment.creating',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   COMMENT_CREATED: 'comment.created',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   COMMENT_APPROVED: 'comment.approved',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   COMMENT_DELETED: 'comment.deleted',
 
   // Auth hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   AUTH_LOGIN: 'auth.login',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   AUTH_LOGOUT: 'auth.logout',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   AUTH_REGISTER: 'auth.register',
 
   // Admin hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   ADMIN_MENU: 'admin.menu',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   ADMIN_DASHBOARD: 'admin.dashboard',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   ADMIN_INIT: 'admin.init',
-
-  // Plugin hooks
 
   // Media hooks
   MEDIA_UPLOADING: 'media.uploading',
@@ -300,6 +332,8 @@ export const HOOKS = {
   MAIL_FAILED: 'mail.failed',
 
   // Verification hooks
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   EMAIL_VERIFICATION_SENT: 'email.verification.sent',
+  /** @deprecated Core never fires this; it names a CMS event. Apps should own their hook names; see HOOKS. */
   EMAIL_VERIFIED: 'email.verified'
 }

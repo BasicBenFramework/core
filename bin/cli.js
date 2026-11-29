@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
-import { parseArgs } from '../src/cli/parser.js'
-import { dispatch } from '../src/cli/dispatcher.js'
+import { main } from '../src/cli/dispatcher.js'
 import { loadEnv } from '../src/cli/env.js'
 
 // Before dispatch, so every command sees the same configuration. Only `dev` and
@@ -10,6 +9,4 @@ import { loadEnv } from '../src/cli/env.js'
 // in .env named — two databases, both reporting success.
 loadEnv()
 
-const { command, args, flags } = parseArgs(process.argv.slice(2))
-
-dispatch(command, args, flags)
+main(process.argv.slice(2))

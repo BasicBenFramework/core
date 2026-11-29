@@ -6,6 +6,43 @@
  */
 export function isPrivateAddress(address: string): boolean;
 /**
+ * The signature primitive: HMAC-SHA256 over `${timestamp}.${body}`, as hex.
+ *
+ * `sign` and `deliver` wrap it in the `sha256=` header format. It is exported
+ * on its own for a receiver of someone else's webhooks that signs the same
+ * material under another header layout (`t=<ts>,v1=<hex>`, say): parse the
+ * header, then hand the parts to `verifyTimestamped`.
+ *
+ * @param {string} body - the exact bytes sent
+ * @param {string} secret
+ * @param {number|string} timestamp - unix seconds, as it appears in the header
+ * @returns {string} 64 lowercase hex characters
+ * @throws {Error} when the secret is missing
+ */
+export function signTimestamped(body: string, secret: string, timestamp: number | string): string;
+/**
+ * Verify a hex HMAC-SHA256 of `${timestamp}.${body}`.
+ *
+ * The timestamp is required and must be within `tolerance` of now, so a
+ * captured request cannot be replayed later. It is signed exactly as given,
+ * so pass the header's text rather than a parsed number. The comparison is
+ * constant-time; hex case does not matter.
+ *
+ * @param {string} body - the raw request body, exactly as received
+ * @param {string} signature - the hex digest, without any `sha256=` prefix
+ * @param {string} secret
+ * @param {Object} options
+ * @param {number|string} options.timestamp - unix seconds
+ * @param {number} [options.tolerance] - seconds either side of now; default 300
+ * @param {number} [options.now] - unix seconds, for tests
+ * @returns {boolean}
+ */
+export function verifyTimestamped(body: string, signature: string, secret: string, options?: {
+    timestamp: number | string;
+    tolerance?: number;
+    now?: number;
+}): boolean;
+/**
  * Sign a payload.
  *
  * @param {string} body - the exact bytes that will be sent

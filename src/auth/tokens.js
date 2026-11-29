@@ -127,6 +127,105 @@ export async function revokeTokens(userId, kind) {
 }
 
 /**
+ * @typedef {object} TokenRecord - a live token, without anything secret
+ * @property {number} id
+ * @property {number} userId - who it was issued to (or by, for a kind like an invitation)
+ * @property {string} kind
+ * @property {Object|null} metadata
+ * @property {string} expiresAt - ISO-8601
+ * @property {string} createdAt
+ */
+
+/**
+ * The live tokens of one or more kinds: unused and unexpired, newest first.
+ *
+ * Neither the plaintext nor the hash is returned. The plaintext is never
+ * stored, and the hash is a verifier, so handing it out would let a reader of
+ * this list redeem the token. Use the `id` to revoke one.
+ *
+ * @param {string | string[]} kind
+ * @param {Object} [options]
+ * @param {number} [options.userId] - only this user's tokens
+ * @returns {Promise<TokenRecord[]>}
+ */
+export async function listTokens(kind, options = {}) {
+  const kinds = Array.isArray(kind) ? kind : [kind]
+  if (kinds.length === 0) return []
+
+  const db = await getDb()
+  const params = [...kinds, new Date().toISOString()]
+  let where = `kind IN (${kinds.map(() => '?').join(', ')}) AND used_at IS NULL AND expires_at > ?`
+  if (options.userId !== undefined) {
+    where += ' AND user_id = ?'
+    params.push(options.userId)
+  }
+
+  const rows = await db.all(
+    `SELECT id, user_id, kind, metadata, expires_at, created_at FROM ${TABLE}
+     WHERE ${where} ORDER BY created_at DESC, id DESC`,
+    params
+  )
+
+  return rows.map(toRecord)
+}
+
+/**
+ * Look a token up without consuming it.
+ *
+ * For a page that shows what a link is for before the person acts on it, such
+ * as an invitation's "you were invited as an editor". Returns null for
+ * anything `redeemToken` would refuse. Redeem it when the person acts: a peek
+ * proves nothing about the next request.
+ *
+ * @param {string} token
+ * @param {string} kind
+ * @returns {Promise<TokenRecord|null>}
+ */
+export async function peekToken(token, kind) {
+  if (!token || typeof token !== 'string') return null
+
+  const db = await getDb()
+  const row = await db.get(
+    `SELECT id, user_id, kind, metadata, expires_at, created_at FROM ${TABLE}
+     WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ?`,
+    [hashToken(token), kind, new Date().toISOString()]
+  )
+
+  return row ? toRecord(row) : null
+}
+
+/**
+ * Revoke one token by id, as listed by `listTokens`.
+ *
+ * The row is marked used rather than deleted, like `revokeTokens`, so it can
+ * no longer be redeemed and `pruneExpiredTokens` clears it later. Pass `kind`
+ * and `userId` to scope the revocation, so an id taken from one list cannot
+ * revoke a token of another kind or another user's.
+ *
+ * @param {number} id
+ * @param {Object} [options]
+ * @param {string} [options.kind]
+ * @param {number} [options.userId]
+ * @returns {Promise<boolean>} whether a live token was revoked
+ */
+export async function revokeToken(id, options = {}) {
+  const db = await getDb()
+  const params = [new Date().toISOString(), id]
+  let where = 'id = ? AND used_at IS NULL'
+  if (options.kind !== undefined) {
+    where += ' AND kind = ?'
+    params.push(options.kind)
+  }
+  if (options.userId !== undefined) {
+    where += ' AND user_id = ?'
+    params.push(options.userId)
+  }
+
+  const result = await db.run(`UPDATE ${TABLE} SET used_at = ? WHERE ${where}`, params)
+  return (result.changes ?? 0) > 0
+}
+
+/**
  * Whether a live token was issued recently.
  *
  * The framework has no rate limiter, and resend is an outbound-mail trigger, so
@@ -183,6 +282,17 @@ export async function pruneExpiredTokens(options = {}) {
  */
 export function hashToken(token) {
   return createHash('sha256').update(String(token)).digest('hex')
+}
+
+function toRecord(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: row.kind,
+    metadata: row.metadata ? safeParse(row.metadata) : null,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at
+  }
 }
 
 function safeParse(json) {

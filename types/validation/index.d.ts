@@ -1,9 +1,15 @@
 /**
  * Validate data against rules
  *
+ * The result's `values` holds the fields that passed, and only fields the
+ * schema declares: an allowlist of the input, so extra keys in a request body
+ * never reach the caller's insert or update. A declared field the input left
+ * out (`undefined`) is left out of `values` too; `null` and `''` are kept, so a
+ * form can still clear a field.
+ *
  * @param {Object} data - Data to validate
  * @param {Object} schema - Validation schema { field: [rules] }
- * @returns {ValidationResult}
+ * @returns {Promise<ValidationResult>}
  *
  * @example
  * const result = await validate(req.body, {
@@ -14,8 +20,9 @@
  * if (result.fails()) {
  *   return res.status(422).json({ errors: result.errors })
  * }
+ * await User.create(result.values) // only email and password
  */
-export function validate(data: any, schema: any): ValidationResult;
+export function validate(data: any, schema: any): Promise<ValidationResult>;
 /**
  * Create custom rule with custom message
  */
@@ -52,8 +59,15 @@ export namespace rules {
  * Validation result class
  */
 declare class ValidationResult {
-    constructor(errors: any);
-    errors: any;
+    /**
+     * @param {Record<string, string[]>} errors
+     * @param {Record<string, any>} [values]
+     */
+    constructor(errors: Record<string, string[]>, values?: Record<string, any>);
+    /** Messages per failing field. */
+    errors: Record<string, string[]>;
+    /** The declared fields that passed, as given; undeclared keys are dropped. */
+    values: Record<string, any>;
     /**
      * Check if validation failed
      */
@@ -65,13 +79,13 @@ declare class ValidationResult {
     /**
      * Get first error for a field
      */
-    first(field: any): any;
+    first(field: any): string;
     /**
      * Get all errors as flat array
      */
     all(): {
         field: string;
-        message: any;
+        message: string;
     }[];
 }
 export {};

@@ -345,3 +345,85 @@ describe('route names among middleware, end to end', () => {
     assert.strictEqual(router.route('posts.show', { id: 7 }), '/posts/7')
   })
 })
+
+describe('Router feeds the app route table', () => {
+  async function listen(app) {
+    await new Promise(resolve => app.listen(0, resolve))
+    return {
+      url: `http://127.0.0.1:${app.server.address().port}`,
+      close: () => new Promise(resolve => app.close(resolve))
+    }
+  }
+
+  test('a route added after applyTo() still goes live', async () => {
+    const app = createApp()
+    const router = new Router()
+    router.get('/before', (req, res) => res.end('before'))
+    router.applyTo(app)
+    router.get('/after', (req, res) => res.end('after'))
+    router.group('/g', (group) => group.get('/x', (req, res) => res.end('group')))
+
+    const server = await listen(app)
+    try {
+      assert.strictEqual(await (await fetch(`${server.url}/before`)).text(), 'before')
+      assert.strictEqual(await (await fetch(`${server.url}/after`)).text(), 'after')
+      assert.strictEqual(await (await fetch(`${server.url}/g/x`)).text(), 'group')
+    } finally {
+      await server.close()
+    }
+  })
+
+  test('applying twice to the same app registers each route once', () => {
+    const calls = []
+    const app = { get: (path) => calls.push(path) }
+    const router = new Router()
+    router.get('/a', () => {})
+    router.applyTo(app)
+    router.applyTo(app)
+    router.get('/b', () => {})
+    assert.deepStrictEqual(calls, ['/a', '/b'])
+  })
+
+  test('the chain awaits an async route handler', async () => {
+    // wrapAsync used to return nothing, so `await next()` in a global
+    // middleware resumed before the route had finished.
+    const order = []
+    const app = createApp()
+    app.use(async (req, res, next) => {
+      await next()
+      order.push('after next')
+    })
+    const router = new Router()
+    router.get('/slow', async (req, res) => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      order.push('handler done')
+      res.end('ok')
+    })
+    router.applyTo(app)
+
+    const server = await listen(app)
+    try {
+      assert.strictEqual(await (await fetch(`${server.url}/slow`)).text(), 'ok')
+      await new Promise(resolve => setTimeout(resolve, 5))
+    } finally {
+      await server.close()
+    }
+    assert.deepStrictEqual(order, ['handler done', 'after next'])
+  })
+
+  test('an async handler\'s rejection still reaches the error handler', async () => {
+    const seen = []
+    const app = createApp({ onError: (err, req, res) => { seen.push(err.message); res.statusCode = 418; res.end() } })
+    const router = new Router()
+    router.get('/reject', async () => { throw new Error('rejected') })
+    router.applyTo(app)
+
+    const server = await listen(app)
+    try {
+      assert.strictEqual((await fetch(`${server.url}/reject`)).status, 418)
+    } finally {
+      await server.close()
+    }
+    assert.deepStrictEqual(seen, ['rejected'])
+  })
+})

@@ -16,6 +16,8 @@
  * No DOM access at import, so the prerender imports this in Node.
  */
 
+import { escapeHtml } from '../content/escape.js'
+
 /**
  * @typedef {object} HeadConfig - createClientApp's `head`: the site-wide defaults
  * @property {string} [title] - the site's name: the title of a page that sets none, and og:site_name
@@ -185,11 +187,6 @@ export function applyHead(head, doc = globalThis.document) {
     el.setAttribute('data-head', '')
     el.textContent = JSON.stringify(head.jsonLd)
   }
-}
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 /** JSON that cannot close its <script> block. */

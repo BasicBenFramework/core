@@ -121,23 +121,9 @@ export function isSafeUrl(url, schemes = DEFAULT_ALLOWED_SCHEMES) {
   return schemes.includes(scheme[1].toLowerCase())
 }
 
-/**
- * Escape text for HTML.
- *
- * Quotes are escaped too, which matters for attribute values, and a bare `'`
- * is escaped because unquoted attributes exist in the wild.
- *
- * @param {string} text
- * @returns {string}
- */
-export function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+// One escapeHtml for the whole framework; re-exported so existing importers of
+// this module (the markdown renderer among them) keep working.
+export { escapeHtml } from './escape.js'
 
 /**
  * Named HTML entities.

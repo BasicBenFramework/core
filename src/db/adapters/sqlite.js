@@ -7,6 +7,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { serialQueue, withSavepoint } from './transaction.js'
+import { normalizeParams } from './params.js'
 
 /**
  * @typedef {{ lastInsertRowid: number|bigint, changes: number|bigint }} RunResult
@@ -63,7 +64,7 @@ export async function createSqliteAdapter(url, options = {}) {
   const direct = {
     run(sql, params = []) {
       const stmt = db.prepare(sql)
-      const result = stmt.run(...normalizeParams(params))
+      const result = stmt.run(...sqliteParams(params))
 
       return {
         lastInsertRowid: result.lastInsertRowid,
@@ -73,12 +74,12 @@ export async function createSqliteAdapter(url, options = {}) {
 
     get(sql, params = []) {
       const stmt = db.prepare(sql)
-      return stmt.get(...normalizeParams(params))
+      return stmt.get(...sqliteParams(params))
     },
 
     all(sql, params = []) {
       const stmt = db.prepare(sql)
-      return stmt.all(...normalizeParams(params))
+      return stmt.all(...sqliteParams(params))
     },
 
     exec(sql) {
@@ -235,16 +236,10 @@ export async function createSqliteAdapter(url, options = {}) {
 }
 
 /**
- * Normalize params to array format
+ * Normalize params to array format, coerced for node:sqlite.
  */
-function normalizeParams(params) {
-  if (Array.isArray(params)) {
-    return params.map(bindable)
-  }
-  if (params === undefined || params === null) {
-    return []
-  }
-  return [bindable(params)]
+function sqliteParams(params) {
+  return normalizeParams(params, bindable)
 }
 
 /**

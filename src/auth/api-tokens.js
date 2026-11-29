@@ -27,11 +27,14 @@ const TABLE = 'api_tokens'
 export const TOKEN_PREFIX = 'bb_'
 
 /**
- * The scopes a token may hold.
+ * The scopes a token may hold, by default.
  *
  * Deliberately few. Every scope is a thing someone has to reason about when
  * issuing a credential, and a list nobody reads is a list where everything gets
  * ticked.
+ *
+ * This describes the defaults. An app with its own vocabulary calls
+ * `defineScopes()`, and `getScopes()` reports what is in effect.
  */
 export const SCOPES = {
   CONTENT_READ: 'content:read',
@@ -40,17 +43,74 @@ export const SCOPES = {
   MEDIA_WRITE: 'media:write'
 }
 
-const ALL_SCOPES = Object.values(SCOPES)
-
 /**
- * Scopes that a held scope also grants.
+ * Scopes that a held scope also grants, by default.
  *
  * Writing implies reading. A token that can create a post but gets 403 reading
  * one back is the kind of API that makes people grant `*` instead.
  */
-const IMPLIES = {
+const DEFAULT_IMPLIES = {
   [SCOPES.CONTENT_WRITE]: [SCOPES.CONTENT_READ],
   [SCOPES.MEDIA_WRITE]: [SCOPES.MEDIA_READ]
+}
+
+const DEFAULT_SCOPES = Object.freeze({
+  all: Object.freeze(Object.values(SCOPES)),
+  implies: DEFAULT_IMPLIES
+})
+
+/** The scope vocabulary in effect. Replaced, never mutated. */
+let active = DEFAULT_SCOPES
+
+/**
+ * Replace the scope vocabulary tokens are issued against.
+ *
+ * Tokens already issued keep the scopes stored with them; `createApiToken`
+ * refuses scopes not in the list, and `hasScope` consults `implies`.
+ *
+ * @param {string[]} scopes - every scope a token may hold
+ * @param {Object} [options]
+ * @param {Record<string, string[]>} [options.implies] - a held scope also grants these (e.g. write grants read)
+ * @returns {{ scopes: string[], implies: Record<string, string[]> }} the vocabulary now in effect
+ */
+export function defineScopes(scopes, options = {}) {
+  if (!Array.isArray(scopes) || scopes.length === 0 ||
+      !scopes.every((scope) => typeof scope === 'string' && scope.length > 0)) {
+    throw new Error('defineScopes: pass a non-empty list of scope names')
+  }
+
+  const all = [...new Set(scopes)]
+  const implies = {}
+
+  for (const [scope, granted] of Object.entries(options.implies ?? {})) {
+    if (!all.includes(scope) || !Array.isArray(granted) || !granted.every((g) => all.includes(g))) {
+      throw new Error(`defineScopes: implies.${scope} must map a defined scope to defined scopes`)
+    }
+    implies[scope] = Object.freeze([...granted])
+  }
+
+  active = Object.freeze({ all: Object.freeze(all), implies: Object.freeze(implies) })
+
+  return getScopes()
+}
+
+/**
+ * Restore the default scopes. For tests.
+ */
+export function resetScopes() {
+  active = DEFAULT_SCOPES
+}
+
+/**
+ * The scope vocabulary in effect.
+ *
+ * @returns {{ scopes: string[], implies: Record<string, string[]> }}
+ */
+export function getScopes() {
+  return {
+    scopes: [...active.all],
+    implies: Object.fromEntries(Object.entries(active.implies).map(([k, v]) => [k, [...v]]))
+  }
 }
 
 /**
@@ -77,7 +137,7 @@ export function hasScope(held, required) {
   if (!Array.isArray(held)) return false
   if (held.includes(required)) return true
 
-  return held.some((scope) => IMPLIES[scope]?.includes(required))
+  return held.some((scope) => Object.hasOwn(active.implies, scope) && active.implies[scope].includes(required))
 }
 
 /**
@@ -91,16 +151,18 @@ export function hasScope(held, required) {
  * @returns {string[]} the scopes, de-duplicated
  */
 function validateScopes(scopes) {
+  const available = active.all
+
   if (!Array.isArray(scopes) || scopes.length === 0) {
-    throw new Error(`A token needs at least one scope. Available: ${ALL_SCOPES.join(', ')}`)
+    throw new Error(`A token needs at least one scope. Available: ${available.join(', ')}`)
   }
 
-  const unknown = scopes.filter((scope) => !ALL_SCOPES.includes(scope))
+  const unknown = scopes.filter((scope) => !available.includes(scope))
 
   if (unknown.length > 0) {
     throw new Error(
       `Unknown scope${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. ` +
-        `Available: ${ALL_SCOPES.join(', ')}`
+        `Available: ${available.join(', ')}`
     )
   }
 

@@ -6,6 +6,13 @@
 import { generate, transformName, timestamp } from '../scaffolding/index.js'
 import { green, red, cyan, dim } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Generate a timestamped migration file',
+  usage: 'basicben make:migration <name>',
+  example: 'basicben make:migration create_users_table'
+}
+
 export async function run(args, flags) {
   const name = args[0]
 

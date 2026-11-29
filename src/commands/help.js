@@ -3,13 +3,20 @@
  */
 
 import { bold, cyan, dim, yellow } from '../cli/colors.js'
-import { commandMeta } from '../cli/dispatcher.js'
+import { loadCommand } from '../cli/dispatcher.js'
+import { formatOption } from '../cli/parser.js'
+
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Show help for a command',
+  usage: 'basicben help [command]'
+}
 
 export async function run(args, flags) {
   const specificCommand = args[0]
 
   if (specificCommand) {
-    showCommandHelp(specificCommand)
+    await showCommandHelp(specificCommand)
   } else {
     showGeneralHelp()
   }
@@ -34,6 +41,7 @@ ${bold('Scaffolding')}
   ${cyan('make:route')}         Generate a route file
   ${cyan('make:migration')}     Generate a migration file
   ${cyan('make:middleware')}    Generate middleware
+  ${cyan('make:seed')}          Generate a seed file
 
 ${bold('Database')}
   ${cyan('migrate')}            Run pending migrations
@@ -43,6 +51,9 @@ ${bold('Database')}
   ${cyan('migrate:unlock')}     Clear a crashed run's lock
   ${cyan('seed')}               Run database seeders
 
+${bold('Content')}
+  ${cyan('content:rerender')}   Rebuild rendered HTML from Markdown
+
 ${bold('Options')}
   ${cyan('--help, -h')}         Show help
   ${cyan('--version, -v')}      Show version
@@ -51,8 +62,8 @@ Run ${cyan('basicben help <command>')} for details on a specific command.
 `)
 }
 
-function showCommandHelp(command) {
-  const meta = commandMeta[command]
+async function showCommandHelp(command) {
+  const meta = (await loadCommand(command))?.meta
 
   if (!meta) {
     console.log(`\n${yellow('Unknown command:')} ${command}`)
@@ -70,11 +81,15 @@ ${bold('Usage:')}
 `)
 
   // Add command-specific options if available
-  if (meta.options) {
+  const options = Object.entries(meta.options || {})
+  if (options.length || meta.passthrough) {
     console.log(`${bold('Options:')}`)
-    for (const [flag, desc] of Object.entries(meta.options)) {
-      console.log(`  ${cyan(flag)}  ${desc}`)
-    }
+    const flags = options.map(([name, option]) => formatOption(name, option))
+    const width = Math.max(0, ...flags.map((flag) => flag.length))
+    options.forEach(([, option], i) => {
+      console.log(`  ${cyan(flags[i].padEnd(width))}  ${option.description || ''}`)
+    })
+    if (meta.passthrough) console.log(`  ${dim(meta.passthrough)}`)
     console.log()
   }
 

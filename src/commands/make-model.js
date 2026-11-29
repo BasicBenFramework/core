@@ -6,6 +6,13 @@
 import { generate, transformName } from '../scaffolding/index.js'
 import { green, red, cyan, dim } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Generate a model with common database methods',
+  usage: 'basicben make:model <Name>',
+  example: 'basicben make:model User'
+}
+
 export async function run(args, flags) {
   const name = args[0]
 

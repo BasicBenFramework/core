@@ -6,6 +6,13 @@
 import { generate, transformName } from '../scaffolding/index.js'
 import { green, red, cyan, dim } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Generate middleware (includes auth template)',
+  usage: 'basicben make:middleware <name>',
+  example: 'basicben make:middleware auth'
+}
+
 export async function run(args, flags) {
   const name = args[0]
 

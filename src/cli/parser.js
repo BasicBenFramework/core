@@ -1,91 +1,91 @@
 /**
- * Custom argument parser. No Commander.js needed.
+ * Argument parsing for the `basicben` CLI, on top of `util.parseArgs`.
  *
- * Handles:
- * - Commands: basicben dev, basicben make:controller
- * - Positional args: basicben make:controller UserController
- * - Flags: --port=3000, --verbose, -v
+ * Parsing happens in two passes. The first finds the command (the first
+ * positional). The dispatcher then loads that command's module and parses
+ * again with the options the module declares in its `meta.options`, so
+ * `--port 3000` gives `port: '3000'` for a command that declares `port` as a
+ * string.
+ *
+ * Parsing is not strict: a flag no command declares is still accepted, as a
+ * boolean (`--verbose`) or, written with `=`, as a string (`--grep=login`).
+ * An undeclared flag never consumes the next argument — `--name value` is the
+ * flag `name: true` plus the positional `value`.
  */
 
-export function parseArgs(argv) {
-  const result = {
-    command: null,
-    args: [],
-    flags: {}
-  }
+import { parseArgs as nodeParseArgs } from 'node:util'
 
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
+/**
+ * One option a command accepts. `type`, `short`, `multiple` and `default` are
+ * passed to `util.parseArgs`; `description` and `value` (the placeholder shown
+ * in help, e.g. `'<port>'`) are for `basicben help <command>` only.
+ *
+ * @typedef {Object} CommandOption
+ * @property {'string'|'boolean'} type
+ * @property {string} [short]
+ * @property {boolean} [multiple]
+ * @property {string|boolean|string[]|boolean[]} [default]
+ * @property {string} [description]
+ * @property {string} [value]
+ */
 
-    // Long flag with value: --port=3000
-    if (arg.startsWith('--') && arg.includes('=')) {
-      const [key, value] = arg.slice(2).split('=')
-      result.flags[key] = value
-      continue
-    }
+/**
+ * What a command module exports as `meta`, next to its `run(args, flags)`.
+ *
+ * @typedef {Object} CommandMeta
+ * @property {string} description
+ * @property {string} usage
+ * @property {string} [example]
+ * @property {Object<string, CommandOption>} [options]
+ * @property {string} [passthrough] - help text for flags the command forwards
+ */
 
-    // Long flag: --verbose (boolean) or --port 3000 (with next arg)
-    if (arg.startsWith('--')) {
-      const key = arg.slice(2)
-      const next = argv[i + 1]
-
-      // If next arg exists and isn't a flag, use it as value
-      if (next && !next.startsWith('-')) {
-        result.flags[key] = next
-        i++ // skip next
-      } else {
-        result.flags[key] = true
-      }
-      continue
-    }
-
-    // Short flags: -v, -p 3000
-    if (arg.startsWith('-') && arg.length === 2) {
-      const key = arg.slice(1)
-      const next = argv[i + 1]
-
-      if (next && !next.startsWith('-')) {
-        result.flags[key] = next
-        i++
-      } else {
-        result.flags[key] = true
-      }
-      continue
-    }
-
-    // Combined short flags: -abc (multiple booleans)
-    if (arg.startsWith('-') && arg.length > 2) {
-      for (const char of arg.slice(1)) {
-        result.flags[char] = true
-      }
-      continue
-    }
-
-    // First non-flag is the command
-    if (!result.command) {
-      result.command = arg
-      continue
-    }
-
-    // Everything else is a positional arg
-    result.args.push(arg)
-  }
-
-  return result
+/** Options every command understands. */
+export const GLOBAL_OPTIONS = {
+  help: { type: 'boolean', short: 'h', description: 'Show help' },
+  version: { type: 'boolean', short: 'v', description: 'Show version' }
 }
 
 /**
- * Expand flag aliases to full names
+ * Parse CLI arguments.
+ *
+ * @param {string[]} argv - arguments after the script name
+ * @param {Object<string, CommandOption>} [options] - the command's declared options
+ * @returns {{ command: string|null, args: string[], flags: Object<string, string|boolean|Array<string|boolean>> }}
  */
-export function expandAliases(flags, aliases) {
-  const expanded = { ...flags }
-
-  for (const [short, long] of Object.entries(aliases)) {
-    if (expanded[short] !== undefined && expanded[long] === undefined) {
-      expanded[long] = expanded[short]
-      delete expanded[short]
+export function parseArgs(argv, options = {}) {
+  const config = {}
+  for (const [name, option] of Object.entries({ ...GLOBAL_OPTIONS, ...options })) {
+    const { type, short, multiple, default: fallback } = option
+    config[name] = {
+      type,
+      ...(short && { short }),
+      ...(multiple && { multiple }),
+      ...(fallback !== undefined && { default: fallback })
     }
   }
 
-  return expanded
+  const { values, positionals } = nodeParseArgs({
+    args: argv,
+    options: config,
+    strict: false,
+    allowPositionals: true
+  })
+
+  const [command = null, ...args] = positionals
+  return { command, args, flags: { ...values } }
+}
+
+/**
+ * The flag as help shows it: `--port <port>`, `--watch, -w`.
+ *
+ * @param {string} name
+ * @param {CommandOption} option
+ * @returns {string}
+ */
+export function formatOption(name, option) {
+  let flag = `--${name}`
+  if (option.type === 'string') flag += ` ${option.value || '<value>'}`
+  if (option.short) flag += `, -${option.short}`
+  return flag
 }

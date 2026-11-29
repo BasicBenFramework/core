@@ -1,151 +1,108 @@
 /**
- * Command dispatcher. Maps command names to handlers.
+ * Command dispatcher. Maps command names to their modules.
+ *
+ * Each command module exports `run(args, flags)` and `meta` (description,
+ * usage and the options it accepts — see `CommandMeta` in parser.js). The
+ * options live with the command, so help and parsing read the same list.
  */
 
 import { bold, red, cyan, yellow, dim } from './colors.js'
+import { parseArgs } from './parser.js'
 
-// Command registry
-const commands = {
+/** Command name → module file in src/commands. */
+export const commands = {
   // Development
-  dev: () => import('../commands/dev.js'),
-  build: () => import('../commands/build.js'),
-  start: () => import('../commands/start.js'),
-  test: () => import('../commands/test.js'),
+  dev: 'dev.js',
+  build: 'build.js',
+  start: 'start.js',
+  test: 'test.js',
 
   // Scaffolding
-  'make:controller': () => import('../commands/make-controller.js'),
-  'make:model': () => import('../commands/make-model.js'),
-  'make:route': () => import('../commands/make-route.js'),
-  'make:migration': () => import('../commands/make-migration.js'),
-  'make:middleware': () => import('../commands/make-middleware.js'),
+  'make:controller': 'make-controller.js',
+  'make:model': 'make-model.js',
+  'make:route': 'make-route.js',
+  'make:migration': 'make-migration.js',
+  'make:middleware': 'make-middleware.js',
 
   // Database
-  migrate: () => import('../commands/migrate.js'),
-  'migrate:rollback': () => import('../commands/migrate-rollback.js'),
-  'migrate:fresh': () => import('../commands/migrate-fresh.js'),
-  'migrate:status': () => import('../commands/migrate-status.js'),
-  'migrate:unlock': () => import('../commands/migrate-unlock.js'),
-  'migrate:make': () => import('../commands/make-migration.js'), // alias
+  migrate: 'migrate.js',
+  'migrate:rollback': 'migrate-rollback.js',
+  'migrate:fresh': 'migrate-fresh.js',
+  'migrate:status': 'migrate-status.js',
+  'migrate:unlock': 'migrate-unlock.js',
+  'migrate:make': 'make-migration.js', // alias
 
   // Content
-  'content:rerender': () => import('../commands/content-rerender.js'),
+  'content:rerender': 'content-rerender.js',
 
   // Seeding
-  seed: () => import('../commands/seed.js'),
-  'db:seed': () => import('../commands/seed.js'), // alias
-  'make:seed': () => import('../commands/make-seed.js'),
+  seed: 'seed.js',
+  'db:seed': 'seed.js', // alias
+  'make:seed': 'make-seed.js',
 
   // Help
-  help: () => import('../commands/help.js')
+  help: 'help.js'
 }
 
-// Command metadata for help display
-export const commandMeta = {
-  dev: {
-    description: 'Start development server (Vite + Node with hot reload)',
-    usage: 'basicben dev',
-    options: {
-      '--port <port>': 'API server port (default: 3001)'
-    }
-  },
-  build: {
-    description: 'Build client and server for production',
-    usage: 'basicben build',
-    options: {
-      '--static': 'Build client only (for static hosts like CF Pages)'
-    }
-  },
-  start: {
-    description: 'Start production server',
-    usage: 'basicben start',
-    options: {
-      '--port <port>': 'Server port (default: 3000)'
-    }
-  },
-  test: {
-    description: 'Run tests with node --test',
-    usage: 'basicben test [files or globs]',
-    options: {
-      '--watch, -w': 'Watch mode (re-run on changes)',
-      '--coverage': 'Generate coverage report',
-      '--<flag>': 'Any other flag is passed to node --test'
-    }
-  },
+const COMMANDS_DIR = new URL('../commands/', import.meta.url)
 
-  'make:controller': {
-    description: 'Generate a controller with CRUD methods',
-    usage: 'basicben make:controller <Name>',
-    example: 'basicben make:controller User'
-  },
-  'make:model': {
-    description: 'Generate a model with common database methods',
-    usage: 'basicben make:model <Name>',
-    example: 'basicben make:model User'
-  },
-  'make:route': {
-    description: 'Generate a route file with REST endpoints',
-    usage: 'basicben make:route <name>',
-    example: 'basicben make:route users'
-  },
-  'make:migration': {
-    description: 'Generate a timestamped migration file',
-    usage: 'basicben make:migration <name>',
-    example: 'basicben make:migration create_users_table'
-  },
-  'make:middleware': {
-    description: 'Generate middleware (includes auth template)',
-    usage: 'basicben make:middleware <name>',
-    example: 'basicben make:middleware auth'
-  },
+/**
+ * Load a command's module.
+ *
+ * Resolves to `null` when the command is unknown, or when its module file is
+ * missing (a command listed before it was written). A module that exists but
+ * fails to load — including one that imports a package that is not installed
+ * — rejects with that error, so a real missing dependency is reported as one.
+ *
+ * @param {string} name
+ * @param {Object<string, string>} [registry] - command name → file
+ * @param {URL} [dir] - where the files live
+ * @returns {Promise<{ run: Function, meta?: import('./parser.js').CommandMeta }|null>}
+ */
+export async function loadCommand(name, registry = commands, dir = COMMANDS_DIR) {
+  const file = Object.hasOwn(registry, name) ? registry[name] : null
+  if (!file) return null
 
-  migrate: {
-    description: 'Run all pending migrations',
-    usage: 'basicben migrate'
-  },
-  'migrate:rollback': {
-    description: 'Roll back the last migration batch',
-    usage: 'basicben migrate:rollback'
-  },
-  'migrate:fresh': {
-    description: 'Drop all tables and re-run all migrations',
-    usage: 'basicben migrate:fresh'
-  },
-  'migrate:status': {
-    description: 'Show which migrations have run',
-    usage: 'basicben migrate:status'
-  },
-  'migrate:unlock': {
-    description: 'Clear a migration lock left by a crashed run (not needed on Postgres)',
-    usage: 'basicben migrate:unlock'
-  },
-
-  'content:rerender': {
-    description: 'Rebuild rendered HTML from the Markdown source',
-    usage: 'basicben content:rerender [table...]',
-    options: {
-      '--dry-run': 'Report what would change without writing'
-    },
-    example: 'basicben content:rerender posts'
-  },
-
-  seed: {
-    description: 'Run database seeders',
-    usage: 'basicben seed [name]',
-    example: 'basicben seed users'
-  },
-  'make:seed': {
-    description: 'Generate a new seed file',
-    usage: 'basicben make:seed <name>',
-    example: 'basicben make:seed users'
-  },
-
-  help: {
-    description: 'Show help for a command',
-    usage: 'basicben help [command]'
+  const url = new URL(file, dir).href
+  try {
+    return await import(url)
+  } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' && isMissing(err, url)) return null
+    throw err
   }
 }
 
-export async function dispatch(command, args, flags) {
+/** Is `err` about `url` itself, rather than something `url` imports? */
+function isMissing(err, url) {
+  if (err.url) return err.url === url
+  // Older error shapes carry only the message: "Cannot find module '<path>' imported from …"
+  const path = decodeURIComponent(new URL(url).pathname)
+  return typeof err.message === 'string' && err.message.includes(`'${path}'`)
+}
+
+/**
+ * Run the CLI over raw arguments (process.argv.slice(2)).
+ *
+ * @param {string[]} argv
+ */
+export async function main(argv) {
+  const first = parseArgs(argv)
+  const module = first.command ? await loadCommand(first.command) : null
+  const { command, args, flags } = module?.meta?.options
+    ? parseArgs(argv, module.meta.options)
+    : first
+  return dispatch(command, args, flags, module)
+}
+
+/**
+ * Dispatch a parsed command.
+ *
+ * @param {string|null} command
+ * @param {string[]} args
+ * @param {Object<string, any>} flags
+ * @param {Object|null} [loaded] - the command's module, when already loaded
+ */
+export async function dispatch(command, args, flags, loaded = null) {
   // Version flag (check first)
   if (flags.version || flags.v) {
     const pkg = await import('../../package.json', { with: { type: 'json' } })
@@ -155,31 +112,22 @@ export async function dispatch(command, args, flags) {
 
   // No command or help flag
   if (!command || flags.help || flags.h) {
-    const helpModule = await commands.help()
-    return helpModule.run(args, flags)
+    const helpModule = await loadCommand('help')
+    return helpModule.run(command && command !== 'help' ? [command] : args, flags)
   }
 
-  // Look up command
-  const loader = commands[command]
-
-  if (!loader) {
+  if (!Object.hasOwn(commands, command)) {
     console.error(`\n${red('Error:')} Unknown command ${bold(command)}`)
     console.error(`\nRun ${cyan('basicben help')} to see available commands.\n`)
     process.exit(1)
   }
 
-  try {
-    const module = await loader()
-    await module.run(args, flags)
-  } catch (err) {
-    // Handle module not found (command not implemented yet)
-    if (err.code === 'ERR_MODULE_NOT_FOUND') {
-      console.error(`\n${yellow('Not implemented:')} ${bold(command)}`)
-      console.error(`${dim('This command is coming soon.')}\n`)
-      process.exit(1)
-    }
-
-    // Re-throw other errors
-    throw err
+  const module = loaded || await loadCommand(command)
+  if (!module) {
+    console.error(`\n${yellow('Not implemented:')} ${bold(command)}`)
+    console.error(`${dim('This command is coming soon.')}\n`)
+    process.exit(1)
   }
+
+  await module.run(args, flags)
 }

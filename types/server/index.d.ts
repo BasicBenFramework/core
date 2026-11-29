@@ -14,23 +14,13 @@ export function createServer(options?: {}): Promise<{
     listen(port: any, callback: any): /*elided*/ any;
     close(callback: any): void;
 }>;
-/**
- * 301 from `/path/` to `/path`, keeping the query string. GET and HEAD only:
- * a redirected POST would lose its body in some clients. `/` is left alone,
- * and so is `//`, which is not a path to redirect but an open-redirect probe.
- */
-export function redirectTrailingSlash(req: any, res: any, next: any): any;
-/**
- * Response helpers - added to res object
- */
-export function addResponseHelpers(req: any, res: any, next: any): void;
 export { createApp } from "./http.js";
 export { cors } from "./cors.js";
 export { serveStatic } from "./static.js";
+export { addResponseHelpers, redirectTrailingSlash } from "./core-middleware.js";
 export { Router, createRouter } from "./router.js";
 export { bodyParser, json } from "./body-parser.js";
 export { securityHeaders, DEFAULT_SECURITY_HEADERS } from "./security-headers.js";
 export { appKey, assertAppKey } from "./app-key.js";
 export { loadRoutes, loadMiddleware, loadConfig } from "./loader.js";
 export { hooks, HOOKS } from "../hooks/index.js";
-export { getEnvironment, isCloud, isSelfHosted, getVersion } from "./environment.js";

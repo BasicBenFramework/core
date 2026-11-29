@@ -7,13 +7,38 @@
     "outDir": "types",
     "rootDir": "src",
     "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "resolveJsonModule": false,
     "skipLibCheck": true,
     "strict": false
   },
-  "include": ["src/**/*.js"],
-  "exclude": ["src/**/*.test.js"]
+  "include": [
+    "src/index.js",
+    "src/server/index.js",
+    "src/server/rate-limit.js",
+    "src/server/etag.js",
+    "src/client/index.js",
+    "src/validation/index.js",
+    "src/auth/jwt.js",
+    "src/auth/permissions.js",
+    "src/auth/tokens.js",
+    "src/auth/api-tokens.js",
+    "src/auth/totp.js",
+    "src/auth/two-factor.js",
+    "src/auth/seal.js",
+    "src/auth/webauthn/index.js",
+    "src/content/index.js",
+    "src/storage/index.js",
+    "src/storage/uploads.js",
+    "src/db/index.js",
+    "src/mail/index.js",
+    "src/hooks/index.js",
+    "src/webhooks.js"
+  ]
 }

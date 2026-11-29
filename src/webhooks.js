@@ -110,6 +110,51 @@ export function isPrivateAddress(address) {
 }
 
 /**
+ * The signature primitive: HMAC-SHA256 over `${timestamp}.${body}`, as hex.
+ *
+ * `sign` and `deliver` wrap it in the `sha256=` header format. It is exported
+ * on its own for a receiver of someone else's webhooks that signs the same
+ * material under another header layout (`t=<ts>,v1=<hex>`, say): parse the
+ * header, then hand the parts to `verifyTimestamped`.
+ *
+ * @param {string} body - the exact bytes sent
+ * @param {string} secret
+ * @param {number|string} timestamp - unix seconds, as it appears in the header
+ * @returns {string} 64 lowercase hex characters
+ * @throws {Error} when the secret is missing
+ */
+export function signTimestamped(body, secret, timestamp) {
+  requireSecret(secret)
+  return hmacHex(`${timestamp}.${body}`, secret)
+}
+
+/**
+ * Verify a hex HMAC-SHA256 of `${timestamp}.${body}`.
+ *
+ * The timestamp is required and must be within `tolerance` of now, so a
+ * captured request cannot be replayed later. It is signed exactly as given,
+ * so pass the header's text rather than a parsed number. The comparison is
+ * constant-time; hex case does not matter.
+ *
+ * @param {string} body - the raw request body, exactly as received
+ * @param {string} signature - the hex digest, without any `sha256=` prefix
+ * @param {string} secret
+ * @param {Object} options
+ * @param {number|string} options.timestamp - unix seconds
+ * @param {number} [options.tolerance] - seconds either side of now; default 300
+ * @param {number} [options.now] - unix seconds, for tests
+ * @returns {boolean}
+ */
+export function verifyTimestamped(body, signature, secret, options = {}) {
+  if (typeof signature !== 'string' || !/^[0-9a-f]{64}$/i.test(signature)) return false
+  if (typeof secret !== 'string' || secret === '') return false
+  if (!fresh(options.timestamp, options)) return false
+
+  const expected = Buffer.from(hmacHex(`${options.timestamp}.${body}`, secret), 'hex')
+  return timingSafeEqual(expected, Buffer.from(signature, 'hex'))
+}
+
+/**
  * Sign a payload.
  *
  * @param {string} body - the exact bytes that will be sent
@@ -123,7 +168,7 @@ export function sign(body, secret, timestamp) {
   requireSecret(secret)
 
   const material = timestamp === undefined ? body : `${timestamp}.${body}`
-  return `sha256=${createHmac('sha256', secret).update(material).digest('hex')}`
+  return `sha256=${hmacHex(material, secret)}`
 }
 
 /**
@@ -154,12 +199,8 @@ export function verify(body, signature, secret, options = {}) {
 
   let timestamp
   if (options.timestamp !== undefined && options.timestamp !== null) {
-    if (!/^\d{1,12}$/.test(String(options.timestamp))) return false
-
+    if (!fresh(options.timestamp, options)) return false
     timestamp = Number(options.timestamp)
-    const now = options.now ?? Math.floor(Date.now() / 1000)
-    const tolerance = options.tolerance ?? DEFAULT_TOLERANCE
-    if (Math.abs(now - timestamp) > tolerance) return false
   }
 
   const expected = Buffer.from(sign(body, secret, timestamp))
@@ -267,6 +308,19 @@ export async function deliver({
       }
     })
   )
+}
+
+function hmacHex(material, secret) {
+  return createHmac('sha256', secret).update(material).digest('hex')
+}
+
+/** A well-formed unix-seconds timestamp within tolerance of now. */
+function fresh(timestamp, options = {}) {
+  if (timestamp === undefined || timestamp === null) return false
+  if (!/^\d{1,12}$/.test(String(timestamp))) return false
+  const now = options.now ?? Math.floor(Date.now() / 1000)
+  const tolerance = options.tolerance ?? DEFAULT_TOLERANCE
+  return Math.abs(now - Number(timestamp)) <= tolerance
 }
 
 function requireSecret(secret) {

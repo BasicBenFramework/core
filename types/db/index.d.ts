@@ -55,8 +55,10 @@ export function resetDb(): void;
  * @returns {Promise<QueryBuilder>}
  *
  * @example
- * const users = await query('users').where('active', true).get()
- * await query('users').only('name', 'email').insert(req.body)
+ * const users = await (await query('users')).where('active', true).get()
+ *
+ * const posts = await query('posts')
+ * await posts.only('title', 'body').insert(req.body)
  */
 export function query(table: string): Promise<QueryBuilder>;
 export namespace db {

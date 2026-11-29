@@ -6,6 +6,12 @@
 import { createMigrator } from '../db/migrator.js'
 import { green, yellow, cyan, dim, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Drop all tables and re-run all migrations',
+  usage: 'basicben migrate:fresh'
+}
+
 export async function run(args, flags) {
   console.log(`\n${yellow('Dropping all tables...')}\n`)
 

@@ -18,6 +18,9 @@ import {
   revokeTokens,
   hasRecentToken,
   pruneExpiredTokens,
+  listTokens,
+  peekToken,
+  revokeToken,
   hashToken,
   TOKEN_KINDS
 } from './tokens.js'
@@ -218,5 +221,57 @@ describe('pruning', () => {
 
     const db = await getDb()
     assert.strictEqual((await db.all('SELECT * FROM auth_tokens')).length, 0)
+  })
+})
+
+describe('listing, peeking and revoking one token', () => {
+  test('listTokens returns live tokens of a kind, newest first, without secrets', async () => {
+    const a = await issueToken(1, 'invitation', { metadata: { email: 'a@x.test' } })
+    await issueToken(2, 'invitation', { metadata: { email: 'b@x.test' } })
+    await issueToken(1, TOKEN_KINDS.PASSWORD_RESET)
+    await redeemToken(a.token, 'invitation')
+    await issueToken(3, 'invitation', { ttl: -1000 })
+
+    const list = await listTokens('invitation')
+    assert.strictEqual(list.length, 1, 'used and expired tokens are not listed')
+    assert.deepStrictEqual(list[0].metadata, { email: 'b@x.test' })
+    assert.strictEqual(list[0].userId, 2)
+    assert.strictEqual(list[0].kind, 'invitation')
+    assert.ok(list[0].id && list[0].expiresAt && list[0].createdAt)
+    assert.strictEqual('token_hash' in list[0] || 'tokenHash' in list[0] || 'token' in list[0], false)
+  })
+
+  test('listTokens takes several kinds and a userId filter', async () => {
+    await issueToken(1, 'a')
+    await issueToken(1, 'b')
+    await issueToken(2, 'b')
+    assert.strictEqual((await listTokens(['a', 'b'])).length, 3)
+    assert.strictEqual((await listTokens(['a', 'b'], { userId: 1 })).length, 2)
+    assert.deepStrictEqual(await listTokens([]), [])
+  })
+
+  test('peekToken reads a live token without consuming it', async () => {
+    const { token } = await issueToken(7, 'invitation', { metadata: { role: 'editor' } })
+    const peek = await peekToken(token, 'invitation')
+    assert.strictEqual(peek.userId, 7)
+    assert.deepStrictEqual(peek.metadata, { role: 'editor' })
+    assert.strictEqual(await peekToken(token, TOKEN_KINDS.PASSWORD_RESET), null, 'wrong kind')
+    assert.ok(await redeemToken(token, 'invitation'), 'still redeemable after a peek')
+    assert.strictEqual(await peekToken(token, 'invitation'), null, 'used')
+    assert.strictEqual(await peekToken('', 'invitation'), null)
+  })
+
+  test('revokeToken revokes one token by id, optionally scoped', async () => {
+    const first = await issueToken(1, 'invitation')
+    const second = await issueToken(1, 'invitation')
+    const [newest] = await listTokens('invitation')
+
+    assert.strictEqual(await revokeToken(newest.id, { kind: TOKEN_KINDS.PASSWORD_RESET }), false, 'wrong kind')
+    assert.strictEqual(await revokeToken(newest.id, { userId: 99 }), false, 'wrong user')
+    assert.strictEqual(await revokeToken(newest.id, { kind: 'invitation', userId: 1 }), true)
+    assert.strictEqual(await revokeToken(newest.id), false, 'already revoked')
+
+    assert.strictEqual(await redeemToken(second.token, 'invitation'), null)
+    assert.ok(await redeemToken(first.token, 'invitation'), 'the other token is untouched')
   })
 })

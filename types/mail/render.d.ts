@@ -3,12 +3,19 @@
  *
  * Looks for `<dir>/<name>.txt` and `<dir>/<name>.html`; either may be absent.
  *
+ * `dir` may be a list, searched in order, which is how an app layers its own
+ * templates over a package's: `renderMail('welcome', data, ['mail', cmsMailDir])`.
+ * Each part is looked up on its own, so the first directory with
+ * `<name>.txt` supplies the text and the first with `<name>.html` the HTML.
+ * An override can replace the HTML alone and keep the package's text.
+ *
  * @param {string} name
  * @param {Object} [data] - values for {{placeholders}}
- * @param {string} [dir] - template directory, relative to cwd
+ * @param {string | string[]} [dir] - template directory, or directories in
+ *   priority order; relative paths resolve against cwd
  * @returns {{ text?: string, html?: string }}
  */
-export function renderMail(name: string, data?: any, dir?: string): {
+export function renderMail(name: string, data?: any, dir?: string | string[]): {
     text?: string;
     html?: string;
 };

@@ -76,6 +76,10 @@
       "types": "./types/auth/two-factor.d.ts",
       "default": "./src/auth/two-factor.js"
     },
+    "./auth/seal": {
+      "types": "./types/auth/seal.d.ts",
+      "default": "./src/auth/seal.js"
+    },
     "./auth/webauthn": {
       "types": "./types/auth/webauthn/index.d.ts",
       "default": "./src/auth/webauthn/index.js"
@@ -120,8 +124,7 @@
     "test:server": "node --test \"src/server/**/*.test.js\"",
     "test:cli": "node --test \"src/cli/**/*.test.js\"",
     "test:scaffolding": "node --test \"src/scaffolding/**/*.test.js\"",
-    "test:app": "./scripts/test-app.sh",
-    "build:types": "tsc -p tsconfig.types.json",
+    "build:types": "rm -rf types && tsc -p tsconfig.types.json",
     "release": "./scripts/publish.sh",
     "check:types": "./scripts/check-types.sh",
     "check:scaffolder": "./scripts/check-scaffolder.sh"
@@ -135,13 +138,15 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@vitejs/plugin-react": ">=5",
+    "pg": ">=8",
     "react": ">=18",
     "react-dom": ">=18",
     "vite": ">=7"
   },
-  "optionalDependencies": {
-    "pg": ">=8"
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

@@ -747,16 +747,3 @@ export class QueryBuilder {
     }
   }
 }
-
-/**
- * Create a new QueryBuilder instance.
- * Factory function for cleaner syntax.
- *
- * @param {Object} db - Database adapter
- * @param {string} table - Table name
- * @param {string} driver - Database driver
- * @returns {QueryBuilder}
- */
-export function query(db, table, driver = 'sqlite') {
-  return new QueryBuilder(db, table, driver)
-}

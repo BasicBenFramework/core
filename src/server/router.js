@@ -1,22 +1,31 @@
 /**
- * Custom Router
+ * Router: a builder for the app's route table.
  *
  * Features:
- * - Route registration (GET, POST, PUT, PATCH, DELETE)
+ * - Route registration (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS)
  * - Route groups with shared prefix/middleware
  * - Per-route middleware
  * - Named routes for URL generation
- * - Parameter parsing
  *
- * Paths match through ../routing/match.js, the same matcher the HTTP app and
- * the client router use.
+ * A Router does not serve requests. `applyTo(app)` registers its routes in
+ * createApp's route table, and from then on every route added to the router
+ * goes straight into that table too. Matching — params, the HEAD fallback to
+ * GET — happens in one place, ./route-table.js; `match()` here builds a table
+ * from the routes only when it is called, for tests and tooling.
  */
 
-import { compileRoute, normalizePath } from '../routing/match.js'
+import { normalizePath } from '../routing/match.js'
+import { createRouteTable } from './route-table.js'
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']
 
 export class Router {
+  /** Apps this router has been applied to; later routes are fed to them. */
+  #apps = new Set()
+
+  /** A route table for match(), built on demand and dropped on change. */
+  #table = null
+
   constructor(options = {}) {
     this.prefix = options.prefix || ''
     this.middleware = options.middleware || []
@@ -48,24 +57,31 @@ export class Router {
       routeMiddleware.push(arg)
     }
 
-    const matcher = compileRoute(fullPath)
-    const route = {
+    this.#register({
       method: method.toUpperCase(),
       path: fullPath,
-      pattern: matcher.regex,
-      matcher,
       middleware: [...this.middleware, ...routeMiddleware],
       handler: mainHandler,
       name
-    }
-
-    this.routes.push(route)
-
-    if (name) {
-      this.namedRoutes.set(name, route)
-    }
+    })
 
     return this
+  }
+
+  /**
+   * Record a route, and hand it to every app this router feeds.
+   */
+  #register(route) {
+    this.routes.push(route)
+    this.#table = null
+
+    if (route.name) {
+      this.namedRoutes.set(route.name, route)
+    }
+
+    for (const app of this.#apps) {
+      addToApp(app, route)
+    }
   }
 
   /**
@@ -136,10 +152,9 @@ export class Router {
 
     callback(group)
 
-    // Merge group routes into this router
-    this.routes.push(...group.routes)
-    for (const [name, route] of group.namedRoutes) {
-      this.namedRoutes.set(name, route)
+    // Merge group routes into this router (and so into any app it feeds)
+    for (const route of group.routes) {
+      this.#register(route)
     }
 
     return this
@@ -173,32 +188,33 @@ export class Router {
   }
 
   /**
-   * Match a request to a route
+   * Match a request to a route: `{ route, params }` or null.
+   *
+   * Uses the same table and rules as the app — first registered wins, and
+   * HEAD falls back to GET.
    */
   match(method, path) {
-    const upper = method.toUpperCase()
-    const find = (m) => {
-      for (const route of this.routes) {
-        if (route.method !== m) continue
-        const params = route.matcher.match(path)
-        if (params) return { route, params }
-      }
-      return null
+    if (!this.#table) {
+      this.#table = createRouteTable()
+      for (const route of this.routes) this.#table.add(route.method, route.path, route)
     }
-
-    // HEAD falls back to GET, as it does in the HTTP app.
-    return find(upper) ?? (upper === 'HEAD' ? find('GET') : null)
+    const found = this.#table.match(method, path)
+    return found ? { route: found.value, params: found.params } : null
   }
 
   /**
-   * Apply routes to an app instance
+   * Register this router's routes in an app's route table.
+   *
+   * Routes added to the router afterwards are registered in the app as they
+   * are added, so a router handed out before or after applyTo() behaves the
+   * same. Applying the same router to the same app twice is a no-op.
    */
   applyTo(app) {
-    for (const route of this.routes) {
-      const method = route.method.toLowerCase()
-      const handlers = [...route.middleware, route.handler].map(wrapAsync)
+    if (this.#apps.has(app)) return app
+    this.#apps.add(app)
 
-      app[method](route.path, ...handlers)
+    for (const route of this.routes) {
+      addToApp(app, route)
     }
 
     return app
@@ -265,13 +281,28 @@ export function createRouter(options) {
 }
 
 /**
- * Wrap handler to catch async errors and pass to error handler
+ * Register one route in an app (createApp, or anything with the same
+ * `app.get(path, ...handlers)` shape).
+ */
+function addToApp(app, route) {
+  const handlers = [...route.middleware, route.handler].map(wrapAsync)
+  app[route.method.toLowerCase()](route.path, ...handlers)
+}
+
+/**
+ * Pass an async handler's rejection to next(), and return its promise.
+ *
+ * createApp already catches both, so for it this only keeps the promise
+ * flowing: the chain awaits the handler, and a middleware that does
+ * `await next()` sees the route finish before it continues. The catch is for
+ * Express-style apps, which do not handle a rejected handler themselves.
  */
 function wrapAsync(fn) {
   return (req, res, next) => {
     const result = fn(req, res, next)
-    if (result && typeof result.catch === 'function') {
-      result.catch(next)
+    if (result && typeof result.then === 'function') {
+      return Promise.resolve(result).catch(next)
     }
+    return result
   }
 }

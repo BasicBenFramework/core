@@ -1,4 +1,30 @@
 /**
+ * Replace the role and capability vocabulary.
+ *
+ * Core ships a WordPress-style set (admin, editor, author, contributor,
+ * subscriber) as the default. An app with its own domain supplies its own;
+ * every check in this module — `can`, `capabilitiesFor`, `isValidRole`, the
+ * middleware — then reads it. Call it once at startup, before serving.
+ *
+ * The exported constants (`ROLES`, `DEFAULT_ROLE`, `CAPABILITIES`,
+ * `UNVERIFIED_CAPABILITIES`) keep describing the defaults; read the active
+ * vocabulary from `getPermissions()`.
+ *
+ * @param {PermissionsDefinition} definition
+ * @returns {ActivePermissions} the active vocabulary
+ */
+export function definePermissions(definition: PermissionsDefinition): ActivePermissions;
+/**
+ * Restore the default vocabulary. For tests.
+ */
+export function resetPermissions(): void;
+/**
+ * The vocabulary in effect: the defaults, or what `definePermissions()` set.
+ *
+ * @returns {ActivePermissions}
+ */
+export function getPermissions(): ActivePermissions;
+/**
  * Is this a role we recognise?
  *
  * @param {string} role
@@ -70,7 +96,9 @@ export function requireRole(...roles: string[]): Function;
  * Middleware for the admin area.
  *
  * Anyone who can manage some part of the site may reach it; individual routes
- * still gate their own actions.
+ * still gate their own actions. That is the roles listed in `adminRoles` when
+ * `definePermissions()` gave them, and otherwise any role holding a capability
+ * other than the default role (by default: everyone but subscribers).
  *
  * @returns {Function} middleware
  */
@@ -82,14 +110,53 @@ export namespace ROLES {
     let CONTRIBUTOR: string;
     let SUBSCRIBER: string;
 }
+/**
+ * The role a new account gets under the default vocabulary.
+ *
+ * Like `ROLES` and `CAPABILITIES`, this describes the defaults only. After
+ * `definePermissions()` read the active values from `getPermissions()`.
+ */
 export const DEFAULT_ROLE: string;
-/** Every capability the framework knows about, for validation and docs. */
+/**
+ * Every capability the default vocabulary knows about, for validation and docs.
+ */
 export const CAPABILITIES: string[];
 /**
- * What an account may still do before it has confirmed its address.
+ * What an account may still do before it has confirmed its address, under the
+ * default vocabulary.
  *
  * Enough to see who they are and ask for another verification mail, and nothing
  * else. Deliberately not "no access at all" — letting the request through means
  * the interface can explain the problem rather than showing a bare error.
  */
 export const UNVERIFIED_CAPABILITIES: string[];
+export type PermissionsDefinition = {
+    /**
+     * - role name to the capabilities it holds; `'*'` holds all
+     */
+    roles: Record<string, string[]>;
+    /**
+     * - the role a new account gets; must be one of `roles`
+     */
+    defaultRole: string;
+    /**
+     * - every known capability; when given, a role holding one not listed is an error
+     */
+    capabilities?: string[];
+    /**
+     * - what an unverified account may do (default: `UNVERIFIED_CAPABILITIES`)
+     */
+    unverified?: string[];
+    /**
+     * - roles that may reach the admin area (default: any role with a capability, except `defaultRole`)
+     */
+    adminRoles?: string[];
+};
+export type ActivePermissions = {
+    roles: string[];
+    defaultRole: string;
+    capabilities: string[];
+    roleCapabilities: Record<string, string[]>;
+    unverified: string[];
+    adminRoles: string[] | null;
+};

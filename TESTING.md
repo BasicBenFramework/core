@@ -14,16 +14,9 @@ npm run test:server
 npm run test:cli
 npm run test:scaffolding
 
-# Run integration tests (creates test app)
-npm run test:app
-
-# End-to-end: pack, scaffold, build, boot and typecheck a real app
-./scripts/smoke-test.sh
-
-# The same suite against Postgres rather than SQLite. This is how dialect
-# portability stays verified — it was assumed for a long time, and a Postgres
-# app did not work at all during that time.
-SMOKE_DATABASE_URL=postgres://user@localhost:5432/smoke ./scripts/smoke-test.sh
+# The scaffolder (create/) produces a usable project. Downloads the CMS, so
+# it needs network access.
+npm run check:scaffolder
 ```
 
 ---
@@ -94,6 +87,8 @@ npm run test:auth
 Tests for:
 - JWT signing and verification
 - Password hashing
+- Roles and capabilities, API tokens, short-lived tokens, TOTP, passkeys
+- Sealing (`seal` / `open`)
 
 ### Server (`src/server/`)
 
@@ -102,8 +97,9 @@ npm run test:server
 ```
 
 Tests for:
-- Router
+- Router and the app's route table
 - File-based routing
+- Middleware (body parser, CORS, static files, security headers, rate limits)
 
 ### CLI (`src/cli/`)
 
@@ -113,6 +109,7 @@ npm run test:cli
 
 Tests for:
 - Argument parser
+- Command dispatch
 
 ### Scaffolding (`src/scaffolding/`)
 
@@ -124,39 +121,12 @@ Tests for:
 - File generation from stubs
 - Name transformations
 
-### Integration Tests (`scripts/test-app.sh`)
+### End to end
 
-```bash
-npm run test:app
-```
-
-Full end-to-end tests that:
-1. Create a test app from template
-2. Run migrations
-3. Start dev server
-4. Test all API endpoints
-5. Build for production
-6. Test production server
-
-**API Endpoints Tested:**
-
-| Endpoint | Description |
-|----------|-------------|
-| `POST /api/auth/register` | User registration |
-| `POST /api/auth/login` | User login |
-| `GET /api/feed` | Public feed |
-| `GET/POST /api/posts` | Posts CRUD |
-| `GET/POST /api/categories` | Categories CRUD |
-| `GET/POST /api/tags` | Tags CRUD |
-| `GET/POST /api/pages` | Pages CRUD |
-| `GET/POST /api/posts/:id/comments` | Comments |
-| `GET /api/media` | Media library |
-| `GET /api/settings` | Site settings |
-| `GET /api/tokens` | API tokens |
-| `GET /api/v1/posts` | Public content API |
-| `GET /feed.xml` | RSS feed |
-| `GET /feed.json` | JSON feed |
-| `GET /sitemap.xml` | Sitemap |
+The end-to-end smoke test (pack, scaffold, build, boot and typecheck a real
+site, on SQLite or Postgres) lives in the CMS repository,
+[BasicBenFramework/basicben](https://github.com/BasicBenFramework/basicben),
+as `scripts/smoke-test.sh`, beside the CMS it drives.
 
 ---
 
@@ -185,73 +155,6 @@ node --test src/db/QueryBuilder.test.js
 ```bash
 node --test --experimental-test-coverage src/**/*.test.js
 ```
-
----
-
-## Testing with my-test-app
-
-Create a local test app to test the full framework integration, including the blogging platform features.
-
-### Quick setup (recommended)
-
-```bash
-npm run test:app
-```
-
-Then start the dev server:
-
-```bash
-cd my-test-app
-npm run dev
-```
-
-### Features to test manually
-
-- **Admin Dashboard**: Navigate to `/admin`
-- **Posts**: Create, edit, delete posts at `/admin/posts`
-- **Pages**: Static pages at `/admin/pages`
-- **Categories & Tags**: Organize content at `/admin/categories` and `/admin/tags`
-- **Comments**: Moderate comments at `/admin/comments`
-- **Media Library**: Upload files at `/admin/media`
-- **API tokens**: Issue and revoke at `/admin/tokens`
-- **Settings**: Site configuration at `/admin/settings`
-- **Feeds**: Check `/feed.xml`, `/feed.json`, `/sitemap.xml`
-
-### Manual setup
-
-```bash
-# Create test app with local framework link
-node create-basicben-app/index.js my-test-app --local
-
-cd my-test-app
-npm install
-npm run migrate
-npm run seed        # Populate with sample data
-npm run dev
-```
-
-### Test credentials
-
-After seeding:
-- Email: `admin@example.com` or `test@example.com`
-- Password: `password123`
-
-### Configure ports (optional)
-
-Edit `my-test-app/.env`:
-
-```env
-PORT=3001              # API server
-VITE_PORT=3002         # Frontend dev server
-```
-
-### Clean up
-
-```bash
-rm -rf my-test-app
-```
-
-The `my-test-app/` directory is gitignored.
 
 ---
 

@@ -10,8 +10,9 @@
  * The secret is stored encrypted; see `encryptSecret`.
  */
 
-import { createHmac, randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { encodeBase32, decodeBase32 } from './base32.js'
+import { encryptGcm, decryptGcm } from './seal.js'
 
 export const TOTP_DEFAULTS = {
   algorithm: 'sha1',
@@ -179,14 +180,10 @@ export function otpauthUri({ secret, label, issuer, digits, step, algorithm } = 
  * @returns {string} iv:tag:ciphertext, base64
  */
 export function encryptSecret(secret, key = process.env.APP_KEY) {
-  const derived = deriveKey(key)
-  const iv = randomBytes(12)
-
-  const cipher = createCipheriv('aes-256-gcm', derived, iv)
-  const encrypted = Buffer.concat([cipher.update(String(secret), 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-
-  return [iv.toString('base64'), tag.toString('base64'), encrypted.toString('base64')].join(':')
+  // Its own encoding (base64, colon-separated) predates `seal` and is kept so
+  // stored secrets stay readable; the cipher underneath is the shared one.
+  const { iv, tag, ciphertext } = encryptGcm(Buffer.from(String(secret), 'utf8'), deriveKey(key))
+  return [iv.toString('base64'), tag.toString('base64'), ciphertext.toString('base64')].join(':')
 }
 
 /**
@@ -206,15 +203,16 @@ export function decryptSecret(stored, key = process.env.APP_KEY) {
   const parts = stored.split(':')
   if (parts.length !== 3) return null
 
+  let derived
   try {
-    const [iv, tag, payload] = parts.map((part) => Buffer.from(part, 'base64'))
-    const decipher = createDecipheriv('aes-256-gcm', deriveKey(key), iv)
-    decipher.setAuthTag(tag)
-
-    return Buffer.concat([decipher.update(payload), decipher.final()]).toString('utf8')
+    derived = deriveKey(key)
   } catch {
     return null
   }
+
+  const [iv, tag, ciphertext] = parts.map((part) => Buffer.from(part, 'base64'))
+  const plain = decryptGcm({ iv, tag, ciphertext }, derived)
+  return plain === null ? null : plain.toString('utf8')
 }
 
 /**

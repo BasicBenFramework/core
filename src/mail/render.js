@@ -8,31 +8,43 @@
 
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
+import { escapeHtml } from '../content/escape.js'
 
 /**
  * Render the text and HTML parts of a named template.
  *
  * Looks for `<dir>/<name>.txt` and `<dir>/<name>.html`; either may be absent.
  *
+ * `dir` may be a list, searched in order, which is how an app layers its own
+ * templates over a package's: `renderMail('welcome', data, ['mail', cmsMailDir])`.
+ * Each part is looked up on its own, so the first directory with
+ * `<name>.txt` supplies the text and the first with `<name>.html` the HTML.
+ * An override can replace the HTML alone and keep the package's text.
+ *
  * @param {string} name
  * @param {Object} [data] - values for {{placeholders}}
- * @param {string} [dir] - template directory, relative to cwd
+ * @param {string | string[]} [dir] - template directory, or directories in
+ *   priority order; relative paths resolve against cwd
  * @returns {{ text?: string, html?: string }}
  */
 export function renderMail(name, data = {}, dir = 'mail') {
-  const base = resolve(process.cwd(), dir)
+  const dirs = Array.isArray(dir) ? dir : [dir]
+  if (dirs.length === 0) throw new TypeError('renderMail needs at least one template directory')
+  const bases = dirs.map((d) => resolve(process.cwd(), d))
+  const find = (ext) => bases.map((base) => join(base, `${name}.${ext}`)).find((file) => existsSync(file))
   const out = {}
 
-  const text = join(base, `${name}.txt`)
-  const html = join(base, `${name}.html`)
+  const text = find('txt')
+  const html = find('html')
 
   // Escaping applies to the HTML part only — turning & into &amp; in a plain
   // text body would corrupt any URL carrying a query string.
-  if (existsSync(text)) out.text = interpolate(readFileSync(text, 'utf8'), data, false)
-  if (existsSync(html)) out.html = interpolate(readFileSync(html, 'utf8'), data, true)
+  if (text) out.text = interpolate(readFileSync(text, 'utf8'), data, false)
+  if (html) out.html = interpolate(readFileSync(html, 'utf8'), data, true)
 
-  if (!out.text && !out.html) {
-    throw new Error(`No mail template named "${name}" in ${dir}/ (expected ${name}.txt or ${name}.html)`)
+  if (!text && !html) {
+    const where = dirs.map((d) => `${d}/`).join(', ')
+    throw new Error(`No mail template named "${name}" in ${where} (expected ${name}.txt or ${name}.html)`)
   }
 
   return out
@@ -63,13 +75,4 @@ export function interpolate(template, data = {}, escape = true) {
 
 function lookup(data, path) {
   return path.split('.').reduce((acc, key) => (acc == null ? acc : acc[key]), data)
-}
-
-function escapeHtml(value) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }

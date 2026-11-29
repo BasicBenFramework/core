@@ -2,7 +2,7 @@
  * Tests for roles and capabilities
  */
 
-import { test, describe } from 'node:test'
+import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert'
 import {
   ROLES,
@@ -13,7 +13,11 @@ import {
   requireCapability,
   requireRole,
   requireAdminArea,
-  isVerified
+  isVerified,
+  definePermissions,
+  getPermissions,
+  resetPermissions,
+  CAPABILITIES
 } from './permissions.js'
 
 const admin = { id: 1, role: ROLES.ADMIN }
@@ -248,5 +252,117 @@ describe('email verification gating', () => {
   test('an unverified author cannot edit even its own post', () => {
     const author = { id: 3, role: ROLES.AUTHOR, email_verified: false }
     assert.strictEqual(can(author, 'post.edit', { user_id: 3 }), false)
+  })
+})
+
+describe('definePermissions', () => {
+  afterEach(() => resetPermissions())
+
+  const shop = {
+    roles: {
+      owner: ['*'],
+      clerk: ['order.view', 'order.refund.own'],
+      customer: []
+    },
+    defaultRole: 'customer'
+  }
+
+  test('the defaults are the WordPress-style vocabulary', () => {
+    const active = getPermissions()
+    assert.deepStrictEqual(active.roles, Object.values(ROLES))
+    assert.strictEqual(active.defaultRole, DEFAULT_ROLE)
+    assert.deepStrictEqual(active.capabilities, CAPABILITIES)
+    assert.ok(!CAPABILITIES.includes('update.manage'))
+  })
+
+  test('every check reads the app\'s vocabulary', () => {
+    definePermissions(shop)
+
+    assert.ok(isValidRole('clerk'))
+    assert.strictEqual(isValidRole(ROLES.EDITOR), false)
+    assert.deepStrictEqual(capabilitiesFor('clerk'), ['order.view', 'order.refund.own'])
+    assert.deepStrictEqual(capabilitiesFor(ROLES.EDITOR), [])
+
+    const clerk = { id: 7, role: 'clerk' }
+    assert.ok(can(clerk, 'order.view'))
+    assert.ok(can(clerk, 'order.refund', { user_id: 7 }))
+    assert.strictEqual(can(clerk, 'order.refund', { user_id: 8 }), false)
+    assert.strictEqual(can({ id: 1, role: ROLES.EDITOR }, 'post.edit'), false)
+    assert.ok(can({ id: 1, role: 'owner' }, 'anything'))
+  })
+
+  test('the active vocabulary is reported, derived capabilities included', () => {
+    const active = definePermissions(shop)
+    assert.deepStrictEqual(active.roles, ['owner', 'clerk', 'customer'])
+    assert.strictEqual(active.defaultRole, 'customer')
+    assert.deepStrictEqual(active.capabilities, ['order.view', 'order.refund.own'])
+    assert.deepStrictEqual(getPermissions(), active)
+  })
+
+  test('the result cannot be used to change the active vocabulary', () => {
+    definePermissions(shop)
+    getPermissions().roleCapabilities.customer.push('order.view')
+    capabilitiesFor('clerk').push('order.delete')
+    assert.strictEqual(can({ id: 1, role: 'customer' }, 'order.view'), false)
+    assert.strictEqual(can({ id: 1, role: 'clerk' }, 'order.delete'), false)
+  })
+
+  test('the admin area admits any role with a capability except the default', () => {
+    definePermissions(shop)
+    const run = (role) => {
+      const res = mockRes()
+      let passed = false
+      requireAdminArea()({ user: { id: 1, role } }, res, () => { passed = true })
+      return passed
+    }
+    assert.ok(run('owner'))
+    assert.ok(run('clerk'))
+    assert.strictEqual(run('customer'), false)
+    assert.strictEqual(run(ROLES.EDITOR), false)
+  })
+
+  test('adminRoles decides the admin area when given', () => {
+    definePermissions({ ...shop, adminRoles: ['owner'] })
+    const res = mockRes()
+    let passed = false
+    requireAdminArea()({ user: { id: 1, role: 'clerk' } }, res, () => { passed = true })
+    assert.strictEqual(passed, false)
+    assert.strictEqual(res.status, 403)
+  })
+
+  test('the unverified allowance can be replaced', () => {
+    definePermissions({ ...shop, unverified: ['order.view'] })
+    const unverified = { id: 1, role: 'owner', email_verified: false }
+    assert.ok(can(unverified, 'order.view'))
+    assert.strictEqual(can(unverified, 'profile.view'), false)
+  })
+
+  test('a declared capability list catches typos in roles', () => {
+    assert.throws(
+      () => definePermissions({ ...shop, capabilities: ['order.view'] }),
+      /role "clerk" holds unknown capability: order.refund.own/
+    )
+  })
+
+  test('malformed definitions are refused and leave the vocabulary alone', () => {
+    assert.throws(() => definePermissions(), /roles/)
+    assert.throws(() => definePermissions({ roles: {}, defaultRole: 'x' }), /roles/)
+    assert.throws(() => definePermissions({ roles: { a: 'x' }, defaultRole: 'a' }), /role "a"/)
+    assert.throws(() => definePermissions({ roles: { a: [] }, defaultRole: 'b' }), /defaultRole/)
+    assert.throws(() => definePermissions({ ...shop, adminRoles: ['nobody'] }), /adminRoles/)
+    assert.throws(() => definePermissions({ ...shop, unverified: 'order.view' }), /unverified/)
+    assert.ok(isValidRole(ROLES.EDITOR))
+  })
+
+  test('resetPermissions restores the defaults', () => {
+    definePermissions(shop)
+    resetPermissions()
+    assert.ok(isValidRole(ROLES.EDITOR))
+    assert.ok(can({ id: 2, role: ROLES.EDITOR }, 'post.publish'))
+  })
+
+  test('a role name that is an Object.prototype key is not a role', () => {
+    assert.strictEqual(isValidRole('constructor'), false)
+    assert.deepStrictEqual(capabilitiesFor('toString'), [])
   })
 })

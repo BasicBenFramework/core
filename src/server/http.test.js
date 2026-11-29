@@ -7,6 +7,7 @@ import assert from 'node:assert'
 import { request } from 'node:http'
 import { createApp } from './http.js'
 import { Router } from './router.js'
+import { hooks, HOOKS } from '../hooks/index.js'
 
 function send(res, body, status = 200) {
   res.statusCode = status
@@ -157,5 +158,86 @@ describe('Router.match and Router.route', () => {
     const slashed = router.route('tags.show', { tag: 'a/b' })
     assert.strictEqual(slashed, '/tags/a%2Fb')
     assert.deepStrictEqual(router.match('GET', slashed).params, { tag: 'a%2Fb' })
+  })
+})
+
+describe('one default error and 404 path', () => {
+  const quiet = (t) => {
+    const error = console.error
+    console.error = () => {}
+    t.after(() => { console.error = error })
+  }
+
+  async function hit(app, path) {
+    await new Promise((resolve) => app.server.listen(0, resolve))
+    try {
+      const res = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`)
+      return { status: res.status, body: await res.json().catch(() => null) }
+    } finally {
+      await new Promise((resolve) => app.server.close(resolve))
+    }
+  }
+
+  function listenForErrors(t) {
+    const seen = []
+    const listener = ({ err, req }) => { seen.push(`${req.url} ${err.message}`) }
+    hooks.on(HOOKS.REQUEST_ERROR, listener)
+    t.after(() => hooks.off(HOOKS.REQUEST_ERROR, listener))
+    return seen
+  }
+
+  test('createApp fires request.error once and answers with the error status', async (t) => {
+    quiet(t)
+    const seen = listenForErrors(t)
+    const app = createApp()
+    app.get('/boom', () => { throw Object.assign(new Error('teapot'), { statusCode: 418 }) })
+
+    const res = await hit(app, '/boom')
+    assert.strictEqual(res.status, 418)
+    assert.deepStrictEqual(res.body, { error: 'teapot' })
+    assert.deepStrictEqual(seen, ['/boom teapot'])
+  })
+
+  test('a custom onError still gets the hook', async (t) => {
+    quiet(t)
+    const seen = listenForErrors(t)
+    const app = createApp({ onError: (err, req, res) => { res.statusCode = 503; res.end('{}') } })
+    app.get('/boom', async () => { throw new Error('down') })
+
+    assert.strictEqual((await hit(app, '/boom')).status, 503)
+    assert.deepStrictEqual(seen, ['/boom down'])
+  })
+
+  test('createServer uses the same path: hook fired, JSON error, JSON 404', async (t) => {
+    quiet(t)
+    const seen = listenForErrors(t)
+    const { createServer } = await import('./index.js')
+    const app = await createServer({
+      autoloadRoutes: false, autoloadMiddleware: false, static: false,
+      storage: { driver: false }, cors: false
+    })
+    app.get('/boom', () => { throw new Error('server boom') })
+
+    const res = await hit(app, '/boom')
+    assert.strictEqual(res.status, 500)
+    assert.deepStrictEqual(res.body, { error: 'server boom' })
+    assert.deepStrictEqual(seen, ['/boom server boom'])
+
+    const missing = await hit(app, '/nowhere')
+    assert.strictEqual(missing.status, 404)
+    assert.deepStrictEqual(missing.body, { error: 'Not Found' })
+  })
+
+  test('a route added to app.router after createServer goes live', async () => {
+    const { createServer } = await import('./index.js')
+    const app = await createServer({
+      autoloadRoutes: false, autoloadMiddleware: false, static: false,
+      storage: { driver: false }, cors: false
+    })
+    app.router.get('/late', (req, res) => res.json({ late: true }))
+
+    const res = await hit(app, '/late')
+    assert.strictEqual(res.status, 200)
+    assert.deepStrictEqual(res.body, { late: true })
   })
 })

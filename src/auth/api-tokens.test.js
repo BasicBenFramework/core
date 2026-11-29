@@ -7,7 +7,7 @@
  * token.
  */
 
-import { test, describe, before, after, beforeEach } from 'node:test'
+import { test, describe, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,7 +24,10 @@ import {
   isApiToken,
   hasScope,
   SCOPES,
-  TOKEN_PREFIX
+  TOKEN_PREFIX,
+  defineScopes,
+  getScopes,
+  resetScopes
 } from './api-tokens.js'
 
 let dir
@@ -300,5 +303,46 @@ describe('hasScope', () => {
     assert.strictEqual(hasScope([SCOPES.CONTENT_READ], SCOPES.CONTENT_WRITE), false)
     assert.strictEqual(hasScope([SCOPES.MEDIA_WRITE], SCOPES.CONTENT_READ), false)
     assert.strictEqual(hasScope(null, SCOPES.CONTENT_READ), false)
+  })
+})
+
+describe('defineScopes', () => {
+  afterEach(() => resetScopes())
+
+  test('the defaults are the content and media scopes', () => {
+    assert.deepStrictEqual(getScopes().scopes, Object.values(SCOPES))
+    assert.deepStrictEqual(getScopes().implies, {
+      [SCOPES.CONTENT_WRITE]: [SCOPES.CONTENT_READ],
+      [SCOPES.MEDIA_WRITE]: [SCOPES.MEDIA_READ]
+    })
+  })
+
+  test('an app\'s scopes replace the defaults for issuing and checking', async () => {
+    defineScopes(['orders:read', 'orders:write'], { implies: { 'orders:write': ['orders:read'] } })
+
+    await assert.rejects(
+      () => createApiToken(1, { name: 'old', scopes: [SCOPES.CONTENT_READ] }),
+      /Unknown scope: content:read\. Available: orders:read, orders:write/
+    )
+
+    const { token, scopes } = await createApiToken(1, { name: 'shop', scopes: ['orders:write'] })
+    assert.deepStrictEqual(scopes, ['orders:write'])
+    assert.ok(await verifyApiToken(token, 'orders:read'))
+    assert.strictEqual(hasScope(['orders:read'], 'orders:write'), false)
+    assert.strictEqual(hasScope([SCOPES.CONTENT_WRITE], SCOPES.CONTENT_READ), false)
+  })
+
+  test('without implies, no scope grants another', () => {
+    defineScopes(['a:write', 'a:read'])
+    assert.strictEqual(hasScope(['a:write'], 'a:read'), false)
+    assert.strictEqual(hasScope(['constructor'], 'a:read'), false)
+  })
+
+  test('malformed vocabularies are refused and leave the current one alone', () => {
+    assert.throws(() => defineScopes([]), /non-empty list/)
+    assert.throws(() => defineScopes(['a', '']), /non-empty list/)
+    assert.throws(() => defineScopes(['a'], { implies: { a: ['b'] } }), /implies\.a/)
+    assert.throws(() => defineScopes(['a'], { implies: { b: ['a'] } }), /implies\.b/)
+    assert.deepStrictEqual(getScopes().scopes, Object.values(SCOPES))
   })
 })

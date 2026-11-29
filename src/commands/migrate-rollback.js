@@ -6,6 +6,12 @@
 import { createMigrator } from '../db/migrator.js'
 import { green, yellow, cyan, dim, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Roll back the last migration batch',
+  usage: 'basicben migrate:rollback'
+}
+
 export async function run(args, flags) {
   console.log(`\n${cyan('Rolling back migrations...')}\n`)
 

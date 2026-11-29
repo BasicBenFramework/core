@@ -4,7 +4,9 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert'
-import { parseArgs, expandAliases } from './parser.js'
+import { parseArgs, formatOption } from './parser.js'
+
+const PORT = { port: { type: 'string', short: 'p' } }
 
 describe('parseArgs', () => {
   test('parses command only', () => {
@@ -25,9 +27,16 @@ describe('parseArgs', () => {
     assert.strictEqual(result.flags.port, '3000')
   })
 
-  test('parses long flags with space', () => {
-    const result = parseArgs(['dev', '--port', '3000'])
+  test('parses declared long flags with space', () => {
+    const result = parseArgs(['dev', '--port', '3000'], PORT)
     assert.strictEqual(result.flags.port, '3000')
+    assert.deepStrictEqual(result.args, [])
+  })
+
+  test('an undeclared flag never takes the next argument', () => {
+    const result = parseArgs(['dev', '--port', '3000'])
+    assert.strictEqual(result.flags.port, true)
+    assert.deepStrictEqual(result.args, ['3000'])
   })
 
   test('parses boolean long flags', () => {
@@ -35,14 +44,14 @@ describe('parseArgs', () => {
     assert.strictEqual(result.flags.verbose, true)
   })
 
-  test('parses short flags with value', () => {
-    const result = parseArgs(['dev', '-p', '3000'])
-    assert.strictEqual(result.flags.p, '3000')
+  test('parses declared short flags with value under the long name', () => {
+    const result = parseArgs(['dev', '-p', '3000'], PORT)
+    assert.strictEqual(result.flags.port, '3000')
   })
 
   test('parses boolean short flags', () => {
-    const result = parseArgs(['dev', '-v'])
-    assert.strictEqual(result.flags.v, true)
+    const result = parseArgs(['dev', '-x'])
+    assert.strictEqual(result.flags.x, true)
   })
 
   test('parses combined short flags', () => {
@@ -52,6 +61,11 @@ describe('parseArgs', () => {
     assert.strictEqual(result.flags.c, true)
   })
 
+  test('-h and -v are the global help and version flags', () => {
+    assert.strictEqual(parseArgs(['-v']).flags.version, true)
+    assert.strictEqual(parseArgs(['dev', '-h']).flags.help, true)
+  })
+
   test('handles empty argv', () => {
     const result = parseArgs([])
     assert.strictEqual(result.command, null)
@@ -59,38 +73,28 @@ describe('parseArgs', () => {
     assert.deepStrictEqual(result.flags, {})
   })
 
-  test('flags before command consume next arg as value', () => {
-    // Note: --flag before command treats next arg as flag value
-    // Use --flag=value or put flags after command for clarity
+  test('flags before the command do not hide it', () => {
     const result = parseArgs(['--verbose', 'dev'])
-    assert.strictEqual(result.flags.verbose, 'dev')
-    assert.strictEqual(result.command, null)
+    assert.strictEqual(result.flags.verbose, true)
+    assert.strictEqual(result.command, 'dev')
   })
 
-  test('flags after command work correctly', () => {
-    const result = parseArgs(['dev', '--verbose'])
-    assert.strictEqual(result.command, 'dev')
-    assert.strictEqual(result.flags.verbose, true)
+  test('declared defaults apply', () => {
+    const result = parseArgs(['dev'], { port: { type: 'string', default: '3001' } })
+    assert.strictEqual(result.flags.port, '3001')
+  })
+
+  test('help-only option fields are not passed to util.parseArgs', () => {
+    const result = parseArgs(['dev', '--port', '1'], {
+      port: { type: 'string', value: '<port>', description: 'Port' }
+    })
+    assert.strictEqual(result.flags.port, '1')
   })
 })
 
-describe('expandAliases', () => {
-  test('expands short flags to long names', () => {
-    const flags = { v: true, p: '3000' }
-    const aliases = { v: 'verbose', p: 'port' }
-    const result = expandAliases(flags, aliases)
-
-    assert.strictEqual(result.verbose, true)
-    assert.strictEqual(result.port, '3000')
-    assert.strictEqual(result.v, undefined)
-    assert.strictEqual(result.p, undefined)
-  })
-
-  test('preserves long flags that already exist', () => {
-    const flags = { v: true, verbose: false }
-    const aliases = { v: 'verbose' }
-    const result = expandAliases(flags, aliases)
-
-    assert.strictEqual(result.verbose, false) // long flag takes precedence
+describe('formatOption', () => {
+  test('shows the value placeholder and short alias', () => {
+    assert.strictEqual(formatOption('port', { type: 'string', value: '<port>' }), '--port <port>')
+    assert.strictEqual(formatOption('watch', { type: 'boolean', short: 'w' }), '--watch, -w')
   })
 })

@@ -13,6 +13,16 @@ import { spawnBin } from '../cli/spawn.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Start development server (Vite + Node with hot reload)',
+  usage: 'basicben dev',
+  options: {
+    port: { type: 'string', value: '<port>', description: 'API server port (default: 3001)' },
+    vitePort: { type: 'string', value: '<port>', description: 'Vite dev server port (default: 3000)' }
+  }
+}
+
 export async function run(args, flags) {
   const cwd = process.cwd()
 

@@ -189,8 +189,10 @@ export function resetDb() {
  * @returns {Promise<QueryBuilder>}
  *
  * @example
- * const users = await query('users').where('active', true).get()
- * await query('users').only('name', 'email').insert(req.body)
+ * const users = await (await query('users')).where('active', true).get()
+ *
+ * const posts = await query('posts')
+ * await posts.only('title', 'body').insert(req.body)
  */
 export async function query(table) {
   const conn = await getDb()

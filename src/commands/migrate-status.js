@@ -6,6 +6,12 @@
 import { createMigrator } from '../db/migrator.js'
 import { green, yellow, cyan, dim, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Show which migrations have run',
+  usage: 'basicben migrate:status'
+}
+
 export async function run(args, flags) {
   try {
     const migrator = await createMigrator()

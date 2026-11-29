@@ -65,6 +65,17 @@ export function testArgs(args = [], flags = {}) {
   return { argv, warnings }
 }
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Run tests with node --test',
+  usage: 'basicben test [files or globs]',
+  options: {
+    watch: { type: 'boolean', short: 'w', description: 'Watch mode (re-run on changes)' },
+    coverage: { type: 'boolean', description: 'Generate coverage report' }
+  },
+  passthrough: 'Any other flag is passed to node --test (give values with =, e.g. --test-name-pattern=login)'
+}
+
 export async function run(args, flags) {
   const cwd = process.cwd()
 

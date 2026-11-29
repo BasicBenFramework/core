@@ -4,6 +4,7 @@
  */
 
 import { serialQueue, withSavepoint } from './transaction.js'
+import { normalizeParams } from './params.js'
 
 let pg = null
 
@@ -79,7 +80,10 @@ export function toNumberedPlaceholders(sql) {
 }
 
 /**
- * Load pg dynamically
+ * Load pg dynamically.
+ *
+ * pg is an optional peer dependency: SQLite and Turso apps never install it,
+ * so a Postgres app adds it itself.
  */
 async function loadDriver() {
   if (pg) return pg
@@ -87,10 +91,15 @@ async function loadDriver() {
   try {
     pg = await import('pg')
     return pg
-  } catch {
+  } catch (err) {
+    // Only a missing pg gets the install hint; anything else pg throws while
+    // loading is a real error and keeps its own message.
+    if (err?.code !== 'ERR_MODULE_NOT_FOUND' || !/['"]pg['"]/.test(String(err.message))) throw err
     throw new Error(
-      'pg is required for Postgres support.\n' +
-      'Install it with: npm install pg'
+      'pg is required for Postgres support, and is not installed.\n' +
+      'It is an optional peer dependency of @basicbenframework/core. ' +
+      'Install it with: npm install pg',
+      { cause: err }
     )
   }
 }
@@ -340,15 +349,3 @@ export async function createPostgresAdapter(url, options = {}) {
   }
 }
 
-/**
- * Normalize params to array format
- */
-function normalizeParams(params) {
-  if (Array.isArray(params)) {
-    return params
-  }
-  if (params === undefined || params === null) {
-    return []
-  }
-  return [params]
-}

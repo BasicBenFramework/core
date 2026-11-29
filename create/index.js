@@ -137,6 +137,7 @@ async function main() {
   console.log(`  ${cyan('npm run dev')}`)
   console.log()
   console.log(dim('The first account you register becomes the admin.'))
+  console.log(dim('On Postgres (DATABASE_URL=postgres://…), also run: npm install pg'))
   console.log(dim(`Update the CMS later with: npm install ${PACKAGE}@latest && npm run migrate`))
   console.log()
 }

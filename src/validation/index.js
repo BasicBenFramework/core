@@ -8,9 +8,15 @@ import { db } from '../db/index.js'
 /**
  * Validate data against rules
  *
+ * The result's `values` holds the fields that passed, and only fields the
+ * schema declares: an allowlist of the input, so extra keys in a request body
+ * never reach the caller's insert or update. A declared field the input left
+ * out (`undefined`) is left out of `values` too; `null` and `''` are kept, so a
+ * form can still clear a field.
+ *
  * @param {Object} data - Data to validate
  * @param {Object} schema - Validation schema { field: [rules] }
- * @returns {ValidationResult}
+ * @returns {Promise<ValidationResult>}
  *
  * @example
  * const result = await validate(req.body, {
@@ -21,9 +27,11 @@ import { db } from '../db/index.js'
  * if (result.fails()) {
  *   return res.status(422).json({ errors: result.errors })
  * }
+ * await User.create(result.values) // only email and password
  */
 export async function validate(data, schema) {
   const errors = {}
+  const values = {}
 
   for (const [field, fieldRules] of Object.entries(schema)) {
     const value = data[field]
@@ -47,18 +55,27 @@ export async function validate(data, schema) {
 
     if (fieldErrors.length > 0) {
       errors[field] = fieldErrors
+    } else if (value !== undefined) {
+      values[field] = value
     }
   }
 
-  return new ValidationResult(errors)
+  return new ValidationResult(errors, values)
 }
 
 /**
  * Validation result class
  */
 class ValidationResult {
-  constructor(errors) {
+  /**
+   * @param {Record<string, string[]>} errors
+   * @param {Record<string, any>} [values]
+   */
+  constructor(errors, values = {}) {
+    /** Messages per failing field. */
     this.errors = errors
+    /** The declared fields that passed, as given; undeclared keys are dropped. */
+    this.values = values
   }
 
   /**

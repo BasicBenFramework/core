@@ -9,7 +9,8 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert'
 import { createServer } from 'node:http'
-import { sign, verify, deliver, isPrivateAddress } from './webhooks.js'
+import { createHmac } from 'node:crypto'
+import { sign, verify, signTimestamped, verifyTimestamped, deliver, isPrivateAddress } from './webhooks.js'
 
 const SECRET = 'test-app-key'
 
@@ -301,5 +302,47 @@ describe('deliver safety', () => {
     } finally {
       await new Promise((resolve) => server.close(resolve))
     }
+  })
+})
+
+describe('the timestamped signature primitive', () => {
+  const secret = 'whsec_test'
+  const body = '{"event":"email.delivered"}'
+  const now = 1_800_000_000
+
+  test('signTimestamped is the hex HMAC of timestamp.body, and sign wraps it', () => {
+    const hex = signTimestamped(body, secret, now)
+    assert.strictEqual(hex, createHmac('sha256', secret).update(`${now}.${body}`).digest('hex'))
+    assert.strictEqual(sign(body, secret, now), `sha256=${hex}`)
+  })
+
+  test('verifyTimestamped accepts a fresh signature in either hex case', () => {
+    const hex = signTimestamped(body, secret, now)
+    assert.strictEqual(verifyTimestamped(body, hex, secret, { timestamp: now, now }), true)
+    assert.strictEqual(verifyTimestamped(body, hex.toUpperCase(), secret, { timestamp: String(now), now: now + 10 }), true)
+  })
+
+  test('verifies a third-party t=…,v1=… header after parsing', () => {
+    const t = String(now)
+    const header = `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`
+    const parts = Object.fromEntries(header.split(',').map((p) => p.split('=')))
+    assert.strictEqual(verifyTimestamped(body, parts.v1, secret, { timestamp: parts.t, now }), true)
+  })
+
+  test('refuses stale, missing or malformed timestamps, and wrong material', () => {
+    const hex = signTimestamped(body, secret, now)
+    assert.strictEqual(verifyTimestamped(body, hex, secret, { timestamp: now, now: now + 301 }), false)
+    assert.strictEqual(verifyTimestamped(body, hex, secret, { timestamp: now, now: now + 301, tolerance: 600 }), true)
+    assert.strictEqual(verifyTimestamped(body, hex, secret, /** @type {any} */ ({ now })), false)
+    assert.strictEqual(verifyTimestamped(body, hex, secret, { timestamp: 'abc', now }), false)
+    assert.strictEqual(verifyTimestamped(body + ' ', hex, secret, { timestamp: now, now }), false)
+    assert.strictEqual(verifyTimestamped(body, hex, 'other', { timestamp: now, now }), false)
+    assert.strictEqual(verifyTimestamped(body, `sha256=${hex}`, secret, { timestamp: now, now }), false, 'hex only')
+    assert.strictEqual(verifyTimestamped(body, hex.slice(2), secret, { timestamp: now, now }), false)
+    assert.strictEqual(verifyTimestamped(body, hex, '', { timestamp: now, now }), false)
+  })
+
+  test('signTimestamped needs a secret', () => {
+    assert.throws(() => signTimestamped(body, '', now), /secret is required/)
   })
 })

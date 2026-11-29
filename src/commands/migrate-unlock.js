@@ -6,6 +6,12 @@
 import { createMigrator } from '../db/migrator.js'
 import { green, yellow, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Clear a migration lock left by a crashed run (not needed on Postgres)',
+  usage: 'basicben migrate:unlock'
+}
+
 export async function run(args, flags) {
   try {
     const migrator = await createMigrator()

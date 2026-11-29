@@ -48,14 +48,21 @@ export class Router {
      */
     route(name: any, params?: {}): any;
     /**
-     * Match a request to a route
+     * Match a request to a route: `{ route, params }` or null.
+     *
+     * Uses the same table and rules as the app — first registered wins, and
+     * HEAD falls back to GET.
      */
     match(method: any, path: any): {
         route: any;
         params: any;
     };
     /**
-     * Apply routes to an app instance
+     * Register this router's routes in an app's route table.
+     *
+     * Routes added to the router afterwards are registered in the app as they
+     * are added, so a router handed out before or after applyTo() behaves the
+     * same. Applying the same router to the same app twice is a no-op.
      */
     applyTo(app: any): any;
     /**

@@ -8,6 +8,15 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { bold, cyan, green, yellow, dim, red } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Start production server',
+  usage: 'basicben start',
+  options: {
+    port: { type: 'string', value: '<port>', description: 'Server port (default: 3000)' }
+  }
+}
+
 export async function run(args, flags) {
   const cwd = process.cwd()
 

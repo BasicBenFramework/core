@@ -17,18 +17,4 @@ export function renderMarkdown(source: string, options?: {
     slugify?: (text: string) => string;
     idPrefix?: string;
 }): string;
-/**
- * Parse and render the inline content of one block.
- *
- * @param {string} text
- * @param {Object} context
- * @returns {string} HTML
- */
-export function renderInlines(text: string, context: any): string;
-/**
- * Turn a title into a URL slug.
- *
- * @param {string} text
- * @returns {string}
- */
-export function defaultSlugify(text: string): string;
+export { renderInlines, defaultSlugify } from "./markdown-inlines.js";

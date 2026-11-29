@@ -45,6 +45,61 @@ export function redeemToken(token: string, kind: string): Promise<{
  */
 export function revokeTokens(userId: number, kind: string): Promise<number>;
 /**
+ * @typedef {object} TokenRecord - a live token, without anything secret
+ * @property {number} id
+ * @property {number} userId - who it was issued to (or by, for a kind like an invitation)
+ * @property {string} kind
+ * @property {Object|null} metadata
+ * @property {string} expiresAt - ISO-8601
+ * @property {string} createdAt
+ */
+/**
+ * The live tokens of one or more kinds: unused and unexpired, newest first.
+ *
+ * Neither the plaintext nor the hash is returned. The plaintext is never
+ * stored, and the hash is a verifier, so handing it out would let a reader of
+ * this list redeem the token. Use the `id` to revoke one.
+ *
+ * @param {string | string[]} kind
+ * @param {Object} [options]
+ * @param {number} [options.userId] - only this user's tokens
+ * @returns {Promise<TokenRecord[]>}
+ */
+export function listTokens(kind: string | string[], options?: {
+    userId?: number;
+}): Promise<TokenRecord[]>;
+/**
+ * Look a token up without consuming it.
+ *
+ * For a page that shows what a link is for before the person acts on it, such
+ * as an invitation's "you were invited as an editor". Returns null for
+ * anything `redeemToken` would refuse. Redeem it when the person acts: a peek
+ * proves nothing about the next request.
+ *
+ * @param {string} token
+ * @param {string} kind
+ * @returns {Promise<TokenRecord|null>}
+ */
+export function peekToken(token: string, kind: string): Promise<TokenRecord | null>;
+/**
+ * Revoke one token by id, as listed by `listTokens`.
+ *
+ * The row is marked used rather than deleted, like `revokeTokens`, so it can
+ * no longer be redeemed and `pruneExpiredTokens` clears it later. Pass `kind`
+ * and `userId` to scope the revocation, so an id taken from one list cannot
+ * revoke a token of another kind or another user's.
+ *
+ * @param {number} id
+ * @param {Object} [options]
+ * @param {string} [options.kind]
+ * @param {number} [options.userId]
+ * @returns {Promise<boolean>} whether a live token was revoked
+ */
+export function revokeToken(id: number, options?: {
+    kind?: string;
+    userId?: number;
+}): Promise<boolean>;
+/**
  * Whether a live token was issued recently.
  *
  * The framework has no rate limiter, and resend is an outbound-mail trigger, so
@@ -82,3 +137,20 @@ export namespace TOKEN_KINDS {
     let TWO_FACTOR_CHALLENGE: string;
     let WEBAUTHN_CHALLENGE: string;
 }
+/**
+ * - a live token, without anything secret
+ */
+export type TokenRecord = {
+    id: number;
+    /**
+     * - who it was issued to (or by, for a kind like an invitation)
+     */
+    userId: number;
+    kind: string;
+    metadata: any | null;
+    /**
+     * - ISO-8601
+     */
+    expiresAt: string;
+    createdAt: string;
+};

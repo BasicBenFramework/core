@@ -79,66 +79,16 @@ my-site/
 
 ---
 
-## Starter Features
+## Importing
 
-Every new BasicBen project includes a fully functional blog app:
+Import from the subpaths — `@basicbenframework/core/db`, `/auth`,
+`/auth/permissions`, `/hooks`, `/validation`, `/mail` and so on, one per section
+below. The root `@basicbenframework/core` still re-exports most of them, but
+loading it loads db, mail, rate limiting, all of auth and WebAuthn whether the
+app uses them or not.
 
-### Authentication
-- User registration and login with JWT
-- Protected routes with auth middleware
-- Password hashing with `node:crypto`
-
-### User Profile
-- View and edit profile (name, email)
-- Change password
-
-### Blog Posts
-- Create, edit, delete posts
-- Publish/draft toggle
-- List your own posts
-
-### Public Feed
-- View all published posts
-- Single post view with author info
-
-### React Components
-The frontend uses reusable components:
-- `Button`, `Input`, `Textarea`, `Card` — form elements
-- `Alert`, `Loading`, `Empty` — feedback states
-- `PageHeader`, `BackLink`, `Avatar` — layout helpers
-- `ThemeContext` — light/dark mode support
-
----
-
-## Blogging Platform
-
-BasicBen includes WordPress-like blogging features out of the box:
-
-### Content Management
-- **Posts** — Create, edit, publish with drafts and scheduling
-- **Markdown** — Written in Markdown, rendered and sanitized on save
-- **Pages** — Static pages with hierarchy support
-- **Categories** — Hierarchical post organization
-- **Tags** — Flat tagging system
-- **Comments** — Threaded comments with moderation
-- **Media Library** — Upload and manage images/files
-
-### SEO & Feeds
-- Meta titles and descriptions per post/page
-- Auto-generated slugs
-- RSS feed (`/feed.xml`)
-- JSON feed (`/feed.json`)
-- Sitemap (`/sitemap.xml`)
-
-### Admin Dashboard
-Navigate to `/admin` to access:
-- Dashboard with stats and quick actions
-- Post and page management
-- Category and tag management
-- Comment moderation
-- Media library
-- API tokens for the headless content API
-- Site settings
+The CMS's features (posts, pages, comments, media, the admin, feeds) are
+documented in [BasicBenFramework/basicben](https://github.com/BasicBenFramework/basicben).
 
 ---
 
@@ -153,9 +103,9 @@ import { hooks, HOOKS } from '@basicbenframework/core/hooks'
 
 // A filter — return the value, changed. Return { cancel: true, reason }
 // to refuse the write entirely.
-hooks.on(HOOKS.POST_CREATING, async (data) => ({
+hooks.on('order.creating', async (data) => ({
   ...data,
-  title: data.title.trim()
+  note: data.note.trim()
 }))
 
 // A notification — the return value is ignored.
@@ -167,10 +117,11 @@ hooks.on(HOOKS.MEDIA_UPLOADED, async ({ url }) => {
 The filter/notification distinction is the thing to get right: a filter that
 returns nothing replaces the value with undefined.
 
-All 39, by family: `server.*`, `request.*`, `post.*`, `page.*`, `comment.*`,
-`content.render/save/delete`, `media.*`, `auth.*`, `email.*`, `mail.*`,
-`admin.*`. Every hook the framework declares fires — checked by a test that
-walks the constants and looks for a call site.
+Core fires `server.*`, `request.*`, `content.render`, `media.*` and `mail.*`.
+The other constants in `HOOKS` — `post.*`, `page.*`, `comment.*`,
+`content.save/delete`, `auth.*`, `email.*`, `admin.*` — are the CMS's names, and
+core never fires them. They still exist, but are deprecated: an app owns its
+own hook names (any string works, as above), and core supplies the mechanism.
 
 A listener that throws is contained and the others still run. Pass a `name` so
 the logged error points at the culprit rather than only naming the hook.
@@ -229,6 +180,13 @@ basicben help                      # Show all commands
 basicben help <command>            # Show help for a specific command
 ```
 
+Each command declares its own options (`export const meta` in
+`src/commands/<name>.js`), parsed with Node's `util.parseArgs`; `help <command>`
+lists them. A flag a command doesn't declare needs `=` to carry a value
+(`basicben test --test-name-pattern=login`). Colour follows `util.styleText`:
+off when output isn't a terminal or `NO_COLOR` is set, forced on by
+`FORCE_COLOR`.
+
 ---
 
 ## Routing
@@ -268,6 +226,12 @@ means the same thing everywhere:
 - **`req.query`** keeps repeated keys: `?tag=a&tag=b` is `{ tag: ['a', 'b'] }`,
   and a key given once is a plain string. Check with `typeof` before calling
   string methods.
+
+`createRouter()` is a builder for the app's route table, not a second
+router: `router.applyTo(app)` registers its routes in the app, and routes or
+groups added to it afterwards go live too. There is one default error and 404
+handler, and every error that reaches it fires `request.error`, including from a
+bare `createApp` and when a custom `onError` is set.
 
 Before 0.9.0, production used a weaker matcher than `Router.match`. It had no
 trailing-slash handling, no escaping and no decoding; it kept only the last of
@@ -516,6 +480,10 @@ TURSO_AUTH_TOKEN=your-token
 ```
 
 An explicit `db.driver` in `basicben.config.js` always wins.
+
+**Postgres needs `pg` installed:** `npm install pg`. It is an optional peer
+dependency, so SQLite and Turso apps never download it, and a Postgres app that
+forgot it fails at the first query with that install command in the error.
 
 ### Writing portable migrations
 
@@ -803,8 +771,14 @@ if (result.fails()) {
   return res.status(422).json({ errors: result.errors })
 }
 
-// result.data contains validated data
+await User.create(result.values)   // email, password and age; nothing else
 ```
+
+`result.values` holds the declared fields that passed, as given: an allowlist
+of the input, so an extra key in a request body never reaches an insert. A field
+the input left out is left out of `values`; `null` and `''` are kept, so a form
+can clear a field. Rules return messages, not converted values, so nothing is
+coerced.
 
 ### Built-in Rules
 
@@ -890,6 +864,48 @@ export default (router) => {
 }
 ```
 
+### Short-lived tokens
+
+`@basicbenframework/core/auth/tokens` issues single-use tokens for links sent by
+email — password resets, verification, invitations. The plaintext goes in the
+link; only a SHA-256 hash is stored, in `auth_tokens`.
+
+```js
+import {
+  issueToken, redeemToken, peekToken, listTokens, revokeToken, revokeTokens
+} from '@basicbenframework/core/auth/tokens'
+
+const { token } = await issueToken(user.id, 'password_reset', { ttl: 60 * 60 * 1000 })
+const record = await redeemToken(token, 'password_reset')   // once; null after
+
+await peekToken(token, 'invitation')                // read without consuming
+await listTokens('invitation')                      // live ones, newest first
+await listTokens(['invitation', 'password_reset'], { userId: 7 })
+await revokeToken(id, { kind: 'invitation' })       // true if it was live
+```
+
+Records are `{ id, userId, kind, metadata, expiresAt, createdAt }`; the hash
+never leaves the module.
+
+### Sealing secrets
+
+`seal` and `open` encrypt a string at rest with AES-256-GCM — an API key in a
+settings table, say.
+
+```js
+import { seal, open } from '@basicbenframework/core/auth/seal'
+
+const stored = seal(apiKey, process.env.APP_KEY, { context: 'settings' })
+// 'enc:v1:<iv>.<tag>.<ciphertext>', base64url
+const apiKey = open(stored, process.env.APP_KEY, { context: 'settings' })
+```
+
+`open` returns `null` for anything it cannot read — tampered, the wrong key, the
+wrong `context`, not sealed at all — and `isSealed(value)` tells sealed values
+from plain ones during a migration. `context` derives a key for one purpose, so
+a value sealed for one use cannot be opened as another. Rotating the key makes
+everything sealed with it unreadable.
+
 ---
 
 ## Mail
@@ -971,36 +987,22 @@ await sendMail({
 })
 ```
 
+The third argument is the template directory, `mail/` by default. Pass a list
+to layer overrides — an app's own templates over a package's:
+
+```js
+renderMail('welcome', data, ['mail', packageMailDir])
+```
+
+Each part comes from the first directory that has it, so an app can replace
+just the HTML of a template and keep the package's text part.
+
 ---
 
 ## Email Verification
 
-New accounts must confirm their address. **The first account to register is
-verified automatically** — it is the operator setting the site up, and on a
-fresh install mail is very likely unconfigured, so requiring a link that was
-never delivered would lock them out of their own admin.
-
-An unverified user can sign in but holds no capabilities beyond their own
-profile and requesting another email. That is deliberately not "no access at
-all": letting the request through means the interface can explain the problem
-instead of showing a bare error.
-
-```
-POST /api/auth/register        # creates the account and sends the link
-GET  /api/auth/verify/:token   # the emailed link; redeems and redirects
-GET  /api/auth/verify          # whether the signed-in user still needs to
-POST /api/auth/verify/resend   # another email, once per five minutes
-```
-
-A send failure does not fail the registration — the account exists either way,
-and a 500 would leave the caller believing it does not. The response carries
-`verificationSent` so the client can offer a resend.
-
-Tokens are 32 random bytes, stored only as a SHA-256 hash, valid for 24 hours
-and redeemable once. Redemption is a single conditional `UPDATE`, so two
-concurrent requests cannot both succeed. Changing an email address revokes any
-outstanding link and clears the flag, so it always describes the current
-address.
+Verification (the endpoints, the first-account rule, resends) is the CMS's: see
+[BasicBenFramework/basicben](https://github.com/BasicBenFramework/basicben). Core supplies the tokens it is built on.
 
 ---
 
@@ -1187,6 +1189,11 @@ and `headings` for bare ids. A link with a `target` always gets
 `rel="noopener noreferrer"` (a supplied `rel="opener"` is dropped), and the only
 `<input>` that survives is a disabled checkbox.
 
+For text rather than HTML, `escapeHtml(value)` escapes `& < > " '` and turns
+`null` and `undefined` into `''`. It is the one escaper core uses everywhere —
+mail templates, head tags, the Markdown renderer — and imports nothing, so it is
+safe in the browser too.
+
 ### Extending the pipeline
 
 A listener can post-process rendered HTML through the `content.render` filter —
@@ -1222,7 +1229,15 @@ listener on `content.render` is added or removed:
 basicben content:rerender
 ```
 
-It only ever writes `content_html`, so it is safe to run repeatedly.
+It only ever writes `content_html`, so it is safe to run repeatedly. With no
+table named it rerenders `posts` and `pages`; an app with other tables lists
+them in `basicben.config.js`:
+
+```js
+export default {
+  content: { tables: ['articles', 'docs'] }
+}
+```
 
 ---
 
@@ -1442,8 +1457,8 @@ if (result.valid) {
 ## Roles & Permissions
 
 Users have a role, and routes are gated on capabilities rather than on merely
-being logged in. The first account to register becomes the `admin`; everyone
-after defaults to `subscriber`.
+being logged in. Core ships a WordPress-style default vocabulary, in which new
+accounts default to `subscriber`:
 
 | Role | Can |
 |------|-----|
@@ -1492,6 +1507,32 @@ if (!can(req.user, 'post.publish')) {
 }
 ```
 
+### Your own roles
+
+An app with a different domain replaces the vocabulary once, at startup, before
+the first request:
+
+```js
+import { definePermissions } from '@basicbenframework/core/auth/permissions'
+
+definePermissions({
+  roles: {
+    owner: ['*'],
+    clerk: ['order.view', 'order.refund.own'],
+    customer: []
+  },
+  defaultRole: 'customer',
+  capabilities: ['order.view', 'order.refund.own'],  // optional: catches typos
+  adminRoles: ['owner', 'clerk']                      // optional: who requireAdminArea admits
+})
+```
+
+`can`, `capabilitiesFor`, `isValidRole`, `requireCapability`, `requireRole` and
+`requireAdminArea` then use it. Invalid input throws and leaves the current
+vocabulary in place. `ROLES`, `DEFAULT_ROLE` and `CAPABILITIES` keep describing
+the defaults; `getPermissions()` returns the active one, and
+`resetPermissions()` restores the defaults (for tests).
+
 `req.user` is `{ id, role }`, populated by the auth middleware from the JWT.
 Because the role travels in the token, a role change takes effect when the token
 is reissued — reload the user and pass the fresh record to `can()` where that
@@ -1501,71 +1542,36 @@ matters.
 
 ## Headless API
 
-A read-only content API at `/api/v1`, authenticated with tokens rather than
-logins, alongside the bundled admin and SPA rather than instead of them. A blog
-can be served by the built-in frontend today and by a static site generator
-later without a rewrite.
+The content API (`/api/v1`, its endpoints, public reads, the token admin) is the
+CMS's: see [BasicBenFramework/basicben](https://github.com/BasicBenFramework/basicben). The pieces below are core's.
 
-### Tokens
+### API tokens
 
-Issue one at `/admin/tokens`. The plaintext is shown once and never again — only
-a SHA-256 hash is stored, so a copy of the database does not hand over working
-credentials.
+`@basicbenframework/core/auth/api-tokens` issues long-lived bearer tokens. The
+plaintext is returned once; only a SHA-256 hash is stored, so a copy of the
+database does not hand over working credentials. The `bb_` prefix is what lets
+one `Authorization: Bearer` header carry either a token or a user session:
+middleware picks the verifier from the prefix rather than trying both.
 
-```bash
-curl https://example.com/api/v1/posts \
-  -H "Authorization: Bearer bb_..."
+The default scopes are `content:read`, `content:write`, `media:read` and
+`media:write`, and a write scope grants the matching read. An app with other
+resources replaces them:
+
+```js
+import { defineScopes } from '@basicbenframework/core/auth/api-tokens'
+
+defineScopes(['orders:read', 'orders:write'], {
+  implies: { 'orders:write': ['orders:read'] }
+})
 ```
 
-The `bb_` prefix is what lets one `Authorization: Bearer` header carry either a
-token or a user session: middleware picks the verifier from the prefix rather
-than trying both.
-
-Scopes are `content:read`, `content:write`, `media:read` and `media:write`. A
-write scope grants the matching read. A token cannot manage tokens — otherwise a
-leaked read-only credential could mint itself a write-scoped one.
-
-### Endpoints
-
-```
-GET /api/v1/posts?page=&per_page=&category=&tag=&search=&format=
-GET /api/v1/posts/:slug
-GET /api/v1/pages
-GET /api/v1/pages/:slug
-GET /api/v1/categories
-GET /api/v1/tags
-GET /api/v1/media/:id
-```
-
-Only published content is returned. `:slug` also accepts a numeric id, since
-slugs are nullable on posts. `per_page` is clamped to 100. Responses are
-`{ data, meta }`.
-
-`?format=markdown` returns the source instead of rendered HTML. Every item
-reports the `format` it actually carries: a post written before HTML rendering
-existed has no cached HTML, and the API falls back to Markdown and says so
-rather than labelling Markdown as HTML. `basicben content:rerender` fills the
-cache.
-
-Comments are deliberately absent — that table stores `author_email` for
-unauthenticated commenters.
-
-### Public reads
-
-Off by default. Set `public_api` to `true` in settings to serve content
-anonymously, which is what lets a browser-side consumer read it without shipping
-a token to the browser.
-
-### Caching
-
-Every read carries an `ETag` and `Cache-Control`, and `If-None-Match` gets a
-`304` with no body. Static files get the same, plus `Accept-Ranges` and real
-`206` responses so media can be seeked and resumed.
+`createApiToken` then accepts and `hasScope` checks those; `getScopes()` reports
+the active list and `resetScopes()` restores the defaults. `SCOPES` keeps
+describing the defaults.
 
 ### Webhooks
 
-Add receivers at `/admin/settings`, one URL per line. Each gets a POST when a
-post, page or media item is created, updated or deleted.
+`deliver()` from `@basicbenframework/core/webhooks` POSTs a signed event:
 
 ```
 POST /your-hook
@@ -1598,7 +1604,7 @@ if (!ok) return res.json({ error: 'Bad signature' }, 401)
 Receivers must be public addresses. Each host is resolved and loopback,
 private (RFC 1918), link-local (including the `169.254.169.254` metadata
 service), IPv6 unique-local, CGNAT and other non-public ranges are refused, so
-the settings screen cannot be used to make the server POST to its own network.
+a configured receiver URL cannot make the server POST to its own network.
 Pass `allowPrivate: true` to `deliver()` for an internal receiver. Redirects are
 not followed and response bodies are discarded.
 
@@ -1607,15 +1613,27 @@ queue. A durable one needs a table and a worker, and an in-memory retry loop
 would lose everything on the next deploy while looking like a guarantee. Poll as
 a backstop if you cannot miss an event.
 
-### Rate limits
+To receive **another** service's webhooks signed the same way (HMAC-SHA256 over
+`` `${timestamp}.${body}` ``, hex), parse its header yourself and use the
+primitive:
 
-120 requests a minute, per address. Every response carries `RateLimit-Limit`,
-`RateLimit-Remaining` and `RateLimit-Reset`; a refused one adds `Retry-After`.
+```js
+import { verifyTimestamped } from '@basicbenframework/core/webhooks'
 
-Per-token budgets would be better accounting, but a limiter has to run before
-authentication — otherwise a flood of fabricated tokens is never limited — and
-before authentication the token is unverified. Keying on an unverified string
-would hand an attacker a fresh budget per fabricated token.
+const ok = verifyTimestamped(rawBody, parts.v1, secret, {
+  timestamp: parts.t,   // required; signed exactly as given
+  tolerance: 300        // seconds
+})
+```
+
+The comparison is constant-time and accepts either hex case.
+`signTimestamped(body, secret, timestamp)` returns the hex digest.
+
+### Caching
+
+`@basicbenframework/core/etag` gives a response an `ETag`, and `If-None-Match`
+gets a `304` with no body. Static files get the same, plus `Accept-Ranges` and
+real `206` responses so media can be seeked and resumed.
 
 ### CORS
 
@@ -1778,7 +1796,7 @@ copy, and keep `@basicbenframework/core` in `ssr.external`.
 BasicBen includes a WordPress-inspired hook system for extensibility:
 
 ```js
-import { hooks, HOOKS } from '@basicbenframework/core'
+import { hooks, HOOKS } from '@basicbenframework/core/hooks'
 
 // Register a callback
 hooks.on(HOOKS.REQUEST_BEFORE, async (ctx) => {
@@ -1810,11 +1828,16 @@ Errors thrown inside a callback are caught and logged — they do not abort the 
 | `server.started` | action | Server is ready |
 | `request.before` | filter | Before route handler; receives and returns `{ req, res }` — return it with `handled: true` to short-circuit |
 | `request.after` | action | After route handler |
-| `request.error` | action | An error reached the default error handler |
+| `request.error` | action | A handler or middleware threw; fires for every error, with or without a custom `onError` |
 | `server.stopping` | action | `app.stop()` was called |
-| `post.created` | action | After post is created |
-| `comment.created` | action | After comment is created |
 | `content.render` | filter | Transform rendered HTML |
+| `media.uploading` | filter | Before an upload is signed |
+| `media.uploaded`, `media.deleted` | action | After an upload or a delete |
+| `mail.sending`, `mail.sent`, `mail.failed` | | Around `sendMail` |
+
+The `post.*`, `page.*`, `comment.*`, `auth.*`, `admin.*`, `email.*` and
+`content.save/delete` constants are deprecated: core never fires them. The CMS
+fires its own, and an app should declare its own names.
 
 ---
 
@@ -1841,23 +1864,25 @@ BasicBen has **zero runtime dependencies**:
 {
   "dependencies": {},
   "peerDependencies": {
+    "pg": ">=8",
     "react": ">=18",
     "react-dom": ">=18",
-    "vite": ">=7",
-    "@vitejs/plugin-react": ">=5"
+    "vite": ">=7"
   },
-  "optionalDependencies": {
-    "pg": ">=8"
+  "peerDependenciesMeta": {
+    "pg": { "optional": true }
   }
 }
 ```
 
-SQLite uses Node's built-in `node:sqlite` module — no native dependency to install. Install `pg` only if you're using Postgres.
+SQLite uses Node's built-in `node:sqlite` module — no native dependency to
+install. `pg` is an optional peer: nothing installs it for you, so a Postgres
+app runs `npm install pg` itself.
 
 **Everything is written from scratch:**
 
 - HTTP server (uses node:http)
-- CLI argument parser (no Commander)
+- CLI argument parsing (Node's `util.parseArgs`, no Commander)
 - Router with groups, middleware, named routes
 - Validation (no Zod/Joi)
 - JWT auth (no jsonwebtoken, uses node:crypto)

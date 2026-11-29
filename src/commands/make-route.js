@@ -6,6 +6,13 @@
 import { generate, transformName } from '../scaffolding/index.js'
 import { green, red, cyan, dim } from '../cli/colors.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Generate a route file with REST endpoints',
+  usage: 'basicben make:route <name>',
+  example: 'basicben make:route users'
+}
+
 export async function run(args, flags) {
   const name = args[0]
 

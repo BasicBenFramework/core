@@ -48,17 +48,4 @@ export function createTursoAdapter(url: string, options?: {
  * @returns {string}
  */
 export function toHttpUrl(url: string): string;
-/**
- * JS value → Hrana Value.
- *
- * @param {*} value
- * @returns {Object}
- */
-export function encodeValue(value: any): any;
-/**
- * Hrana Value → JS value.
- *
- * @param {Object} value
- * @returns {*}
- */
-export function decodeValue(value: any): any;
+export { encodeValue, decodeValue } from "./hrana.js";

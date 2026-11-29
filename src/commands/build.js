@@ -9,6 +9,16 @@ import { bold, cyan, green, yellow, dim, red } from '../cli/colors.js'
 import { spawnBin } from '../cli/spawn.js'
 import { loadConfig } from '../server/loader.js'
 
+/** @type {import('../cli/parser.js').CommandMeta} */
+export const meta = {
+  description: 'Build client and server for production',
+  usage: 'basicben build',
+  options: {
+    static: { type: 'boolean', description: 'Build client only (for static hosts like CF Pages)' },
+    prerender: { type: 'boolean', description: "Write each page's HTML after building" }
+  }
+}
+
 export async function run(args, flags) {
   const cwd = process.cwd()
   const staticOnly = flags.static || false
