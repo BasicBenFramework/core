@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-11-29
 
 Dependencies, boundaries and dead code: core installs less, owns less of the
 CMS's vocabulary, and has one way to route, escape and parse arguments.
